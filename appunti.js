@@ -981,6 +981,15 @@ async function applicaImmagineRiga(article, dati) {
     }
 }
 
+function prossimoOrdineAppunto(dataScelta) {
+    if (dataScelta !== giornoCorrente || !appunti.length) return 100000;
+    const max = appunti.reduce((migliore, a) => {
+        const n = Number(a.ordine);
+        return Number.isFinite(n) ? Math.max(migliore, n) : migliore;
+    }, -1);
+    return max + 1;
+}
+
 async function aggiungiAppunto() {
     const ta = document.getElementById('ap-nuovo-testo');
     const testo = String(ta?.value || '').trim();
@@ -1016,7 +1025,7 @@ async function aggiungiAppunto() {
                 testo,
                 immagine: immagineNuova,
                 fatto: false,
-                ordine: dataScelta === giornoCorrente ? appunti.length : 100000,
+                ordine: prossimoOrdineAppunto(dataScelta),
                 visibilita,
                 destinatari,
                 destinatari_nomi: []

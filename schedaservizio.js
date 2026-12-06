@@ -1,7 +1,25 @@
 // Scheda del Servizio — popup stampa A4 (servizio selezionato dalla home)
-import { testoNoteFineVisibile } from './tratta-riepilogo.js';
-import { trovaAutomezzo, testoMezzoServizio } from './mezzo-etichetta.js';
+import { testoNoteFineVisibile, senzaFraseImportoSerie } from './tratta-riepilogo.js';
+import { idMezzo, mezzoSchedaSalvato, trovaAutomezzo, testoMezzoServizio } from './mezzo-etichetta.js';
 import { risolviAccountCollegato } from './auth-session.js';
+
+/** In stampa non si vede il richiamo al servizio principale della serie. */
+function notePerStampaScheda(testo) {
+    return senzaFraseImportoSerie(testo)
+        .replace(/\s*Pagamento(?:\s+e\s+ricevuta(?:\s+n\.\s*\S+|\s+unica)?)?\s+sul servizio(?:\s+n\.?\s*\d+|\s+primo della serie)?\.?/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+\n/g, '\n')
+        .trim();
+}
+
+/** La frase «Serie di N servizi…» resta solo nelle note di prelievo. */
+function senzaNotaSerie(testo) {
+    return String(testo || '')
+        .split('\n')
+        .filter((riga) => !/Serie di\s+\d+\s+servizi/i.test(riga))
+        .join('\n')
+        .trim();
+}
 
 let invoke;
 
@@ -97,6 +115,31 @@ function targaDaMezzo(servizio, automezzi) {
     return String(auto?.targa || '').trim();
 }
 
+/** Sulla scheda di un servizio già eseguito resta il mezzo che lo ha fatto. */
+function testiMezzoScheda(servizio, automezzi) {
+    const salvato = mezzoSchedaSalvato(servizio);
+    if (salvato) {
+        return { nome: salvato.nome, targa: salvato.targa };
+    }
+
+    const stato = String(servizio?.stato_servizio || '').trim().toUpperCase();
+    if (stato === 'ESEGUITO') {
+        const auto = trovaAutomezzo(automezzi, servizio?.mezzo);
+        if (auto) {
+            const nome = [idMezzo(auto), auto.marca, auto.modello]
+                .map((p) => String(p || '').trim())
+                .filter(Boolean)
+                .join(' ');
+            return { nome, targa: String(auto.targa || '').trim() };
+        }
+    }
+
+    return {
+        nome: formatAutomezzo(servizio, automezzi),
+        targa: targaDaMezzo(servizio, automezzi)
+    };
+}
+
 async function caricaTelefoniTrasportato(idsocio) {
     if (!idsocio || !invoke) {
         return { principale: '', altri: '' };
@@ -175,7 +218,7 @@ function popolaScheda(servizio, extra) {
 
     setText('ss-prelievo-comune', servizio.comune_prelievo || '');
     setText('ss-prelievo-indirizzo', servizio.luogo_prelievo || '');
-    setHtml('ss-prelievo-note', escapeHtml(servizio.note_prelievo || '').replace(/\n/g, '<br>'));
+    setHtml('ss-prelievo-note', escapeHtml(notePerStampaScheda(servizio.note_prelievo || '')).replace(/\n/g, '<br>'));
 
     setText('ss-destinazione-comune', servizio.comune_destinazione || '');
     setText('ss-destinazione-indirizzo', servizio.luogo_destinazione || '');
@@ -196,7 +239,7 @@ function popolaScheda(servizio, extra) {
     setText('ss-km-rientro', servizio.km_rientro || '');
     setText('ss-km', servizio.km || '');
     setText('ss-tempo', formatOraDisplay(servizio.tempo) || servizio.tempo || '');
-    setHtml('ss-note-fine', escapeHtml(testoNoteFineVisibile(servizio.note_fine_servizio)).replace(/\n/g, '<br>'));
+    setHtml('ss-note-fine', escapeHtml(notePerStampaScheda(senzaNotaSerie(testoNoteFineVisibile(servizio.note_fine_servizio)))).replace(/\n/g, '<br>'));
 }
 
 function parseKmConfronto(raw) {
@@ -378,6 +421,7 @@ async function caricaScheda() {
         const accompagnatoreNome = String(servizio.operatore_2 || '').trim();
         const telefonoOperatore = caricaTelefonoDaNominativo(servizio.operatore, tesserati);
         const telefonoAccompagnatore = caricaTelefonoDaNominativo(accompagnatoreNome, tesserati);
+        const mezzoScheda = testiMezzoScheda(servizio, automezzi);
 
         popolaScheda(servizio, {
             telefonoTrasportato: telefoniTrasportato.principale,
@@ -385,8 +429,8 @@ async function caricaScheda() {
             telefonoOperatore,
             accompagnatore: accompagnatoreNome,
             telefonoAccompagnatore,
-            automezzoTesto: formatAutomezzo(servizio, automezzi),
-            targa: targaDaMezzo(servizio, automezzi),
+            automezzoTesto: mezzoScheda.nome,
+            targa: mezzoScheda.targa,
             oraArrivo: ''
         });
 

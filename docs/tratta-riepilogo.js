@@ -12,15 +12,26 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
-/** Note da mostrare all'utente (senza blocchi tecnici tratta / tariffa) */
+/** Toglie la frase di servizio principale, se è rimasta in note già salvate. */
+export function senzaFraseImportoSerie(testo) {
+    return String(testo || '')
+        .replace(/\s*Importo e ricevuta(?:\s+n\.\s*\S+|\s+unica)?\s+su questo servizio\.?/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+\n/g, '\n')
+        .trim();
+}
+
+/** Note da mostrare all'utente (senza blocchi tecnici tratta / tariffa / pagamento cumulativo) */
 export function testoNoteFineVisibile(noteFine) {
     let note = parseTrattaDaNote(noteFine).notePulite;
     // Rimuove anche il blocco tariffa calcolata [[CT]]...[[/CT]]
+    // e il marker pagamento cumulativo [[PCUM]]...[[/PCUM]]
     note = String(note || '')
         .replace(/\[\[CT\]\]([\s\S]*?)\[\[\/CT\]\]/g, '')
+        .replace(/\[\[PCUM\]\]([\s\S]*?)\[\[\/PCUM\]\]/g, '')
         .replace(/^\s*\n/, '')
         .trim();
-    return note;
+    return senzaFraseImportoSerie(note);
 }
 
 /** Estrae JSON tratta dalle note e restituisce note senza marker */
@@ -64,7 +75,7 @@ export function normalizzaPayloadTratta(payload) {
         comune: payload.comune || '',
         provincia: payload.provincia || '',
         localita: payload.localita || '',
-        km: payload.km || '',
+        km: payload.km || payload.km_ar || payload.KmAr || '',
         costo_km: payload.costo_km || '',
         costo: payload.costo || '',
         pedaggio: payload.pedaggio || '',
@@ -129,18 +140,42 @@ export function htmlBloccoRiepilogoTratta(payload, { hiddenId = 'ns-tratta-fuori
     `;
 }
 
+function assicuratiBloccoTrattaNelDom(hiddenId, boxId) {
+    let hidden = document.getElementById(hiddenId);
+    let box = document.getElementById(boxId || `${hiddenId}-box`);
+    if (hidden && box) return { hidden, box };
+
+    const host = hidden?.parentElement
+        || box?.parentElement
+        || document.querySelector('.ns-pagamento-layout')
+        || document.getElementById('form-nuovo-servizio')
+        || document.body;
+
+    if (!hidden) {
+        hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.id = hiddenId;
+        hidden.value = '';
+        host.appendChild(hidden);
+    }
+    if (!box) {
+        box = document.createElement('div');
+        box.className = 'ns-tratta-selezionata';
+        box.id = boxId || `${hiddenId}-box`;
+        box.hidden = true;
+        hidden.after(box);
+    }
+    return { hidden, box };
+}
+
 /** Aggiorna box + hidden in pagina (Nuovo Servizio / form già montato) */
 export function applicaRiepilogoTrattaNelDom(payload, {
     hiddenId = 'ns-tratta-fuori-asti',
     boxId = null
 } = {}) {
     const t = normalizzaPayloadTratta(payload);
-    const hidden = document.getElementById(hiddenId);
-    const box = document.getElementById(boxId || `${hiddenId}-box`);
-    if (hidden) {
-        hidden.value = t ? JSON.stringify(t) : '';
-    }
-    if (!box) return;
+    const { hidden, box } = assicuratiBloccoTrattaNelDom(hiddenId, boxId);
+    hidden.value = t ? JSON.stringify(t) : '';
     if (!t) {
         box.hidden = true;
         box.innerHTML = '';
@@ -218,13 +253,17 @@ export async function apriFinestraSelezioneTratta() {
 
     if (isTauriRuntime()) {
         try {
-            const { WebviewWindow } = await import('@tauri-apps/api/window');
+            const { WebviewWindow, LogicalSize } = await import('@tauri-apps/api/window');
             const label = 'tratte-fuori-asti-select';
+            const larghezza = 933;
+            const altezza = 680;
 
             const existing = WebviewWindow.getByLabel(label);
             if (existing) {
                 try {
                     await existing.show();
+                    await existing.setSize(new LogicalSize(larghezza, altezza)).catch(() => {});
+                    await existing.center().catch(() => {});
                     await existing.setFocus();
                     return;
                 } catch (err) {
@@ -236,8 +275,8 @@ export async function apriFinestraSelezioneTratta() {
             const webview = new WebviewWindow(label, {
                 url,
                 title: 'Costo Tratte Fuori Asti',
-                width: 900,
-                height: 800,
+                width: larghezza,
+                height: altezza,
                 resizable: true,
                 maximized: false,
                 decorations: true,
@@ -250,7 +289,7 @@ export async function apriFinestraSelezioneTratta() {
         }
     }
 
-    window.open(url, 'tratte-fuori-asti-select', 'width=900,height=800');
+    window.open(url, 'tratte-fuori-asti-select', 'width=933,height=680');
 }
 
 let listenerTrattaGlobaleAttivo = false;

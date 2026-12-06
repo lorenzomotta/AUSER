@@ -19,12 +19,10 @@
                         <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>
                     </svg>
                 </button>
-                <button type="button" class="btn btn-ricerca-avanzata btn-ricerca-avanzata-icona" id="btn-ricerca-avanzata" title="RICERCA AVANZATA" aria-label="RICERCA AVANZATA">
-                    <img src="assets/icona-ricerca-avanzata.png?v=1" alt="">
-                </button>
-                <button type="button" class="btn btn-rimuovi-filtro" id="btn-rimuovi-filtro" hidden title="Rimuovi il filtro avanzato">
-                    RIMUOVI FILTRO
-                </button>
+                <div class="header-filtri-servizi" role="group" aria-label="Filtro servizi dell'anno corrente">
+                    <button type="button" class="btn btn-filtro-servizi" id="btn-senza-servizi" title="Mostra i soci senza alcun servizio nell'anno corrente">SENZA SERVIZI</button>
+                    <button type="button" class="btn btn-filtro-servizi" id="btn-almeno-un-servizio" title="Mostra i soci con almeno un servizio nell'anno corrente">ALMENO UN SERVIZIO</button>
+                </div>
             </div>
             <div class="header-center">
                 <div class="page-title-row">
@@ -38,6 +36,12 @@
                             <span class="icon-close">✕</span>
                         </button>
                     </div>
+                    <button type="button" class="btn btn-ricerca-avanzata btn-ricerca-avanzata-icona" id="btn-ricerca-avanzata" title="RICERCA AVANZATA" aria-label="RICERCA AVANZATA">
+                        <img src="assets/icona-ricerca-avanzata.png?v=1" alt="">
+                    </button>
+                    <button type="button" class="btn btn-rimuovi-filtro" id="btn-rimuovi-filtro" hidden title="Rimuovi il filtro avanzato">
+                        RIMUOVI FILTRO
+                    </button>
                 </div>
             </div>
             <div class="header-right">

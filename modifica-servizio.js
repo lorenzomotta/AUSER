@@ -18,7 +18,7 @@ import { formatoAccountSessione, risolviAccountCollegato, soloUsernameAccount } 
 import { isServizioSerieAggiuntivo, isServizioSeriePrincipale, idPrincipaleDaServizioAggiuntivo, numeroRicevutaDaServizio } from './nuovoservizio-ripeti.js';
 import { apriCalcolaTariffa, ensureCalcolaTariffaMarkup, formatEuroCalcolaTariffa, applicaRiepilogoTariffaNelDom, rimuoviRiepilogoTariffaDalForm, htmlBloccoRiepilogoTariffa, parseTariffaDaNote, mergeTariffaInNote, leggiTariffaDalDom } from './calcola-tariffa.js';
 import { collegaHintKmOperatore, avvisaSeLimiteKmOperatore, aggiornaHintKmOperatore } from './operatore-km-mese.js';
-import { etichettaMezzo, idMezzo, trovaAutomezzo, testoMezzoServizio } from './mezzo-etichetta.js';
+import { etichettaMezzo, idMezzo, mezzoSchedaSalvato, trovaAutomezzo, testoMezzoServizio } from './mezzo-etichetta.js';
 import { ensureTariffeDonazione, getTariffeDonazione, testoPulsanteTariffa } from './tariffe-donazione.js';
 import { infoPagamentoCumulativo } from './pagamento-cumulativo.js';
 
@@ -134,6 +134,15 @@ const MODALE_MODIFICA_MARKUP = `
             <button type="button" id="mod-dialog-btn-carrozzina-auser" class="ns-dialog-btn ns-dialog-btn-arrivo">AUSER</button>
         </div>
     </div>
+</div>
+<div id="mod-dialog-sino" class="mod-dialog-overlay ns-dialog-overlay" hidden aria-hidden="true">
+    <div class="ns-dialog" role="dialog" aria-modal="true" aria-labelledby="mod-dialog-sino-messaggio">
+        <p id="mod-dialog-sino-messaggio" class="ns-dialog-messaggio"></p>
+        <div class="ns-dialog-actions">
+            <button type="button" id="mod-dialog-sino-si" class="ns-dialog-btn ns-dialog-btn-si">SÌ</button>
+            <button type="button" id="mod-dialog-sino-no" class="ns-dialog-btn ns-dialog-btn-no">NO</button>
+        </div>
+    </div>
 </div>`;
 
 function injectModaleModificaMarkup() {
@@ -191,6 +200,18 @@ function injectModaleModificaMarkup() {
         <div class="ns-dialog-actions">
             <button type="button" id="mod-dialog-btn-carrozzina-socio" class="ns-dialog-btn ns-dialog-btn-si">SOCIO</button>
             <button type="button" id="mod-dialog-btn-carrozzina-auser" class="ns-dialog-btn ns-dialog-btn-arrivo">AUSER</button>
+        </div>
+    </div>
+</div>`);
+    }
+    if (!document.getElementById('mod-dialog-sino')) {
+        document.body.insertAdjacentHTML('beforeend', `
+<div id="mod-dialog-sino" class="mod-dialog-overlay ns-dialog-overlay" hidden aria-hidden="true">
+    <div class="ns-dialog" role="dialog" aria-modal="true" aria-labelledby="mod-dialog-sino-messaggio">
+        <p id="mod-dialog-sino-messaggio" class="ns-dialog-messaggio"></p>
+        <div class="ns-dialog-actions">
+            <button type="button" id="mod-dialog-sino-si" class="ns-dialog-btn ns-dialog-btn-si">SÌ</button>
+            <button type="button" id="mod-dialog-sino-no" class="ns-dialog-btn ns-dialog-btn-no">NO</button>
         </div>
     </div>
 </div>`);
@@ -507,6 +528,7 @@ function aggiornaDettagliMezzoModifica() {
 
     applicaStileScadenzaCampo('mod-scadenza-ztl', automezzo?.scadenza_ztl || '');
     applicaStileScadenzaCampo('mod-scadenza-assicurazione', automezzo?.scadenza_assicurazione || '');
+    applicaStileScadenzaCampo('mod-scadenza-revisione', automezzo?.scadenza_revisione || '');
 
     const noteEl = document.getElementById('mod-note-mezzo');
     if (noteEl) noteEl.value = automezzo?.note_mezzo || '';
@@ -946,13 +968,15 @@ export function costruisciFormServizio(
             .map(m => {
                 const id = idMezzo(m);
                 if (!id) return null;
-                return { value: id, label: etichettaMezzo(m) };
+                return { value: id, label: etichettaMezzo(m, { conColore: false }) };
             })
             .filter(Boolean)
     );
     const mezzoCorrente = normalizzaNumero(servizio.mezzo || '');
     if (mezzoCorrente && !mezziOpts.some(o => o.value === mezzoCorrente)) {
-        mezziOpts.push({ value: mezzoCorrente, label: costruisciStringaMezzo(servizio) || mezzoCorrente });
+        const etichettaCorrente = etichettaMezzo(trovaAutomezzoModifica(mezzoCorrente), { conColore: false });
+        const etichettaSalvata = mezzoSchedaSalvato(servizio)?.etichetta || '';
+        mezziOpts.push({ value: mezzoCorrente, label: etichettaCorrente || etichettaSalvata || mezzoCorrente });
     }
 
     const archiviaVal = String(servizio.archivia || '').toLowerCase();
@@ -1043,6 +1067,7 @@ export function costruisciFormServizio(
                     ${creaInputNs(`${p}-dotazione`, 'DOTAZIONE', risolviDotazioneDaMezzo(mezzoCorrente), 'ns-field-dotazioni', { readonly: true })}
                     ${creaInputScadenzaModifica(`${p}-scadenza-ztl`, 'SCADENZA ZTL', automezzoCorrente?.scadenza_ztl || '', 'mod-field-scadenza-ztl')}
                     ${creaInputScadenzaModifica(`${p}-scadenza-assicurazione`, 'SCADENZA ASSICURAZIONE', automezzoCorrente?.scadenza_assicurazione || '', 'mod-field-scadenza-assic')}
+                    ${creaInputScadenzaModifica(`${p}-scadenza-revisione`, 'SCADENZA REVISIONE', automezzoCorrente?.scadenza_revisione || '', 'mod-field-scadenza-revisione')}
                     ${creaSelectNs(`${p}-accompagnatore`, 'ACCOMPAGNATORE', accompagnatoreCorrente, accompagnatoriOpts, 'ns-field-accompagnatore')}
                     ${creaTextareaNs(`${p}-note-mezzo`, 'NOTE MEZZO', automezzoCorrente?.note_mezzo || '', 'mod-field-note-mezzo ns-field-note-mezzo-compact ns-field-note-mezzo-span', 1, { readonly: true, textareaClass: 'ns-textarea-note-mezzo-riga' })}
                 </div>
@@ -1053,7 +1078,7 @@ export function costruisciFormServizio(
             <section class="ns-section ns-section-pagamento${isServizioSerieAggiuntivo(servizio) ? ' mod-pagamento-serie-bloccato' : ''}">
                 ${isServizioSerieAggiuntivo(servizio)
                     ? `<div class="mod-pagamento-serie-hint-wrap">
-                    <p class="mod-pagamento-serie-hint">Pagamento della serie: visibile qui, modificabile solo sul servizio principale.</p>
+                    <p class="mod-pagamento-serie-hint">Donazione, numero e data ricevuta sono di questo servizio. Stato incasso e data incasso si modificano sul servizio principale.</p>
                     ${idPrincipaleSerie
                         ? `<button type="button" class="ns-btn-apri-principale-serie" data-id-principale="${idPrincipaleSerie}">APRI SERVIZIO PRINCIPALE n. ${idPrincipaleSerie}</button>`
                         : ''}
@@ -1147,6 +1172,7 @@ function aggiornaDettagliMezzoServizio(idPrefix) {
 
     applicaStileScadenzaCampo(`${idPrefix}-scadenza-ztl`, automezzo?.scadenza_ztl || '');
     applicaStileScadenzaCampo(`${idPrefix}-scadenza-assicurazione`, automezzo?.scadenza_assicurazione || '');
+    applicaStileScadenzaCampo(`${idPrefix}-scadenza-revisione`, automezzo?.scadenza_revisione || '');
 
     const noteEl = document.getElementById(`${idPrefix}-note-mezzo`);
     if (noteEl) noteEl.value = automezzo?.note_mezzo || '';
@@ -1154,6 +1180,13 @@ function aggiornaDettagliMezzoServizio(idPrefix) {
 
 function isPulsanteApriPrincipaleSerie(el) {
     return el?.classList?.contains('ns-btn-apri-principale-serie');
+}
+
+function campoDonazioneRicevutaSerie(el) {
+    const id = String(el?.id || '');
+    return id.endsWith('-pagamento')
+        || id.endsWith('-numero-ricevuta')
+        || id.endsWith('-data-ricevuta');
 }
 
 function bloccaSezionePagamentoSeSerie(idPrefix) {
@@ -1166,8 +1199,9 @@ function bloccaSezionePagamentoSeSerie(idPrefix) {
         el.hidden = true;
     });
     sezione.querySelectorAll('input, select, textarea, button').forEach((el) => {
-        if (isPulsanteApriPrincipaleSerie(el)) {
+        if (isPulsanteApriPrincipaleSerie(el) || campoDonazioneRicevutaSerie(el)) {
             el.disabled = false;
+            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.readOnly = false;
             return;
         }
         if (el.tagName === 'BUTTON') {
@@ -1218,8 +1252,8 @@ export async function propagaIncassoSerieDaPayload(payload, servizioOriginale) {
             idPrincipale: payload.id,
             statoIncasso: payload.stato_incasso || '',
             dataBonifico: payload.data_bonifico || '',
-            numeroRicevuta: payload.numero_ricevuta || '',
-            dataRicevuta: payload.data_ricevuta || '',
+            numeroRicevuta: '',
+            dataRicevuta: '',
             modificatoDa: payload.modificato_da || formatoAccountSessione() || null
         });
         return Number(n) || 0;
@@ -1373,6 +1407,55 @@ export function setupFormServizioListeners(idPrefix = 'mod') {
         });
 }
 
+function chiediSiNoModifica(messaggio) {
+    return new Promise((resolve) => {
+        const overlay = document.getElementById('mod-dialog-sino');
+        const msgEl = document.getElementById('mod-dialog-sino-messaggio');
+        const btnSi = document.getElementById('mod-dialog-sino-si');
+        const btnNo = document.getElementById('mod-dialog-sino-no');
+
+        if (!overlay || !msgEl || !btnSi || !btnNo) {
+            resolve(window.confirm(messaggio));
+            return;
+        }
+
+        msgEl.textContent = messaggio;
+        overlay.hidden = false;
+        overlay.setAttribute('aria-hidden', 'false');
+
+        const chiudi = (risposta) => {
+            btnSi.disabled = true;
+            btnNo.disabled = true;
+            overlay.hidden = true;
+            overlay.setAttribute('aria-hidden', 'true');
+            window.setTimeout(() => {
+                btnSi.disabled = false;
+                btnNo.disabled = false;
+                resolve(risposta);
+            }, 150);
+        };
+
+        const onSi = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            btnSi.removeEventListener('click', onSi);
+            btnNo.removeEventListener('click', onNo);
+            chiudi(true);
+        };
+
+        const onNo = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            btnSi.removeEventListener('click', onSi);
+            btnNo.removeEventListener('click', onNo);
+            chiudi(false);
+        };
+
+        btnSi.addEventListener('click', onSi);
+        btnNo.addEventListener('click', onNo);
+    });
+}
+
 async function applicaTrattaSelezionataAlForm(idPrefix, tratta) {
     if (!idPrefix || !tratta) return;
     if (!document.getElementById(`${idPrefix}-tratta-fuori-asti`)) return;
@@ -1389,6 +1472,12 @@ async function applicaTrattaSelezionataAlForm(idPrefix, tratta) {
 
     applicaRiepilogoTrattaNelDom(conRuolo, { hiddenId: `${idPrefix}-tratta-fuori-asti` });
     rimuoviRiepilogoTariffaDalForm(`${idPrefix}-tariffa-calcolata`);
+
+    const motivazioneFuori = await chiediSiNoModifica('La motivazione è TRASPORTO EXTRA CITTADINO?');
+    if (motivazioneFuori) {
+        const campoMotivazione = document.getElementById(`${idPrefix}-motivazione`);
+        if (campoMotivazione) campoMotivazione.value = 'TRASPORTO EXTRA CITTADINO';
+    }
 
     const campo = document.getElementById(`${idPrefix}-pagamento`);
     if (campo && conRuolo.totale != null && String(conRuolo.totale).trim() !== '') {
@@ -1610,12 +1699,9 @@ function raccogliPayloadModifica() {
     if (!pagamentoSerieBloccato || !servizioInModifica) return payload;
     return {
         ...payload,
-        pagamento: servizioInModifica.pagamento || '',
         stato_incasso: servizioInModifica.stato_incasso || '',
         tipo_pagamento: servizioInModifica.tipo_pagamento || '',
-        data_bonifico: servizioInModifica.data_bonifico || '',
-        data_ricevuta: servizioInModifica.data_ricevuta || '',
-        numero_ricevuta: servizioInModifica.numero_ricevuta || ''
+        data_bonifico: servizioInModifica.data_bonifico || ''
     };
 }
 
@@ -1767,8 +1853,9 @@ function applicaBloccoPagamentoSerie(servizio) {
         el.hidden = true;
     });
     sezione.querySelectorAll('input, select, textarea, button').forEach((el) => {
-        if (isPulsanteApriPrincipaleSerie(el)) {
+        if (isPulsanteApriPrincipaleSerie(el) || campoDonazioneRicevutaSerie(el)) {
             el.disabled = false;
+            if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.readOnly = false;
             return;
         }
         if (el.tagName === 'BUTTON') {

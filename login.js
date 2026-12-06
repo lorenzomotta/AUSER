@@ -96,4 +96,8 @@ function cancellaSessioneSilenziosa() {
     try {
         localStorage.removeItem('auser_auth_session');
     } catch (_) { /* ignore */ }
+    // Chiude eventuale modalità DEMO lasciata aperta
+    if (typeof invoke === 'function') {
+        invoke('disattiva_modalita_demo').catch(() => {});
+    }
 }

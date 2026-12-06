@@ -7,6 +7,7 @@ use tokio::sync::Mutex;
 use std::sync::OnceLock;
 use std::fs;
 
+mod demo;
 mod sharepoint;
 mod supabase;
 use sharepoint::{SharePointClient, SharePointConfig};
@@ -502,6 +503,14 @@ fn supabase_row_to_automezzo(row: &serde_json::Value) -> Option<Automezzo> {
     );
     let scadenza_bollo_raw =
         get_field_any(row, &["Scadenza_Bollo", "SCADENZA BOLLO", "ScadenzaBollo"]);
+    let scadenza_revisione_raw = get_field_any(
+        row,
+        &[
+            "Scadenza_Revisione",
+            "SCADENZA REVISIONE",
+            "ScadenzaRevisione",
+        ],
+    );
 
     Some(Automezzo {
         id,
@@ -513,6 +522,7 @@ fn supabase_row_to_automezzo(row: &serde_json::Value) -> Option<Automezzo> {
         dotazione: get_field_any(row, &["Dotazione", "DOTAZIONE"]),
         scadenza_ztl: format_date_iso(&scadenza_ztl_raw),
         scadenza_assicurazione: format_date_iso(&scadenza_assicurazione_raw),
+        scadenza_revisione: format_date_iso(&scadenza_revisione_raw),
         in_servizio: get_field_any(row, &["InServizio", "INSERVIZIO", "In_Servizio"]),
         note_mezzo: get_field_any(row, &["Note_mezzo", "NOTE", "Note_Mezzo"]),
         scadenza_bollo: format_date_iso(&scadenza_bollo_raw),
@@ -759,6 +769,12 @@ async fn ensure_supabase_client() -> Result<(), String> {
         }
     }
 
+    // In DEMO il client è solo un “guscio”: i metodi non chiamano internet
+    if demo::is_active() {
+        ensure_demo_supabase_client().await;
+        return Ok(());
+    }
+
     let config = load_app_config_from_file().await?;
     setup_supabase_from_config(&config).await;
 
@@ -771,6 +787,77 @@ async fn ensure_supabase_client() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Client finto con nomi tabella di default (usato solo in modalità DEMO).
+async fn ensure_demo_supabase_client() {
+    {
+        let guard = get_supabase_client().lock().await;
+        if guard.is_some() {
+            return;
+        }
+    }
+    let tables = SupabaseTablesConfig {
+        tesserati: "tesserati_supa".into(),
+        servizi: "Servizi_supa".into(),
+        automezzi: "Automezzi_Supa".into(),
+        dotazioni_mezzi: "DotazioniMezzi_supa".into(),
+        impostazioni: "Impostazioni_supa".into(),
+        motivazioni_trasporto: "Motivazioni_trasporto_supa".into(),
+        motorizzazioni: "Motorizzazioni_supa".into(),
+        richiedenti: "Richiedenti_supa".into(),
+        stato_del_servizio: "StatoDelServizio_supa".into(),
+        telefoni: "Telefoni_supa".into(),
+        email: "Email_supa".into(),
+        tipo_pagamenti: "TipoPagamenti_supa".into(),
+        tipo_socio: "TipoSocio_supa".into(),
+        tipologia_socio: "TipoSocio_supa".into(),
+        tratte: "Tratte_supa".into(),
+        user_permissions: "user_permissions".into(),
+        tesseramenti: "Tesseramenti_supa".into(),
+        mansioni: "Mansioni_supa".into(),
+        appunti: "appunti_utente".into(),
+        appunti_destinatari: "appunti_destinatari".into(),
+        appunti_risposte: "appunti_risposte".into(),
+        manutenzioni: "Manutenzioni_supa".into(),
+        fogli_di_viaggio: "FogliDiViaggio".into(),
+        rifornimenti: "Rifornimenti".into(),
+    };
+    let sb_config = SupabaseConfig {
+        url: "https://demo.local".into(),
+        anon_key: "demo-key".into(),
+        tables,
+    };
+    let mut guard = get_supabase_client().lock().await;
+    *guard = Some(SupabaseClient::new(sb_config));
+}
+
+#[tauri::command]
+async fn attiva_modalita_demo() -> Result<serde_json::Value, String> {
+    demo::attiva();
+    ensure_demo_supabase_client().await;
+    Ok(serde_json::json!({
+        "ok": true,
+        "demo": true,
+        "user_id": "demo-user-id",
+        "username": "DEMO",
+        "email": "demo@local",
+        "is_admin": true,
+        "programma": true,
+        "calendario": true,
+        "protondrive": false
+    }))
+}
+
+#[tauri::command]
+async fn disattiva_modalita_demo() -> Result<(), String> {
+    demo::disattiva();
+    Ok(())
+}
+
+#[tauri::command]
+fn is_modalita_demo() -> bool {
+    demo::is_active()
 }
 
 async fn fetch_servizi_supabase(filter: Option<&str>) -> Result<Vec<serde_json::Value>, String> {
@@ -998,7 +1085,16 @@ struct ServizioCompleto {
     #[serde(default)]
     operatore_testo: String,
     mezzo_usato: String,
-    mezzo: String, // Campo MEZZO che contiene il riferimento NR_AUTOMEZZO
+    mezzo: String, // Campo MEZZO che contiene IdAutomezzo
+    /// Foto del mezzo al momento in cui il servizio è stato eseguito
+    #[serde(default)]
+    mezzo_numero: String,
+    #[serde(default)]
+    mezzo_marca: String,
+    #[serde(default)]
+    mezzo_modello: String,
+    #[serde(default)]
+    mezzo_targa: String,
     tempo: String,
     km: String,
     km_uscita: String,
@@ -1435,6 +1531,8 @@ struct Automezzo {
     dotazione: String,    // Dotazione
     scadenza_ztl: String, // Scadenza_ZTL
     scadenza_assicurazione: String, // Scadenza_Assicurazione
+    #[serde(default)]
+    scadenza_revisione: String, // Scadenza_Revisione
     in_servizio: String,  // InServizio (boolean → stringa)
     note_mezzo: String,   // Note_mezzo
     #[serde(default)]
@@ -1506,7 +1604,61 @@ fn supabase_row_to_tratta(row: &serde_json::Value, costo_al_km: f64) -> Option<T
     })
 }
 
-fn costo_al_km_da_impostazioni(rows: &[serde_json::Value]) -> f64 {
+/// Nomi accettati in Impostazioni per la tariffa euro al km.
+fn chiave_impostazione_e_costo_km(chiave: &str) -> bool {
+    let mut n = String::new();
+    for c in chiave.chars() {
+        if c.is_ascii_alphanumeric() {
+            n.push(c.to_ascii_lowercase());
+        }
+    }
+    matches!(
+        n.as_str(),
+        "costoalkm" | "costokm" | "costoalchilometro" | "euroalkm" | "eurokm"
+    )
+}
+
+/// Legge un importo sia come "0,70" (italiano) sia come "0.70" o numero JSON.
+fn parse_importo_flessibile(value: &str) -> f64 {
+    let t = value.trim().replace('€', "").replace(' ', "");
+    if t.is_empty() {
+        return 0.0;
+    }
+    if t.contains(',') {
+        return parse_decimal_for_db(&t);
+    }
+    t.parse::<f64>().unwrap_or(0.0)
+}
+
+fn valore_numerico_impostazione(row: &serde_json::Value) -> f64 {
+    const COLS: &[&str] = &[
+        "ValoreImpostazione",
+        "Valore",
+        "VALORE",
+        "Valore_Impostazione",
+        "Impostazione_Valore",
+        "ValoreNumerico",
+        "CostoAlKm",
+    ];
+    let Some(obj) = row.as_object() else {
+        return 0.0;
+    };
+    for name in COLS {
+        for (key, val) in obj {
+            if !key.eq_ignore_ascii_case(name) {
+                continue;
+            }
+            return match val {
+                serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0),
+                serde_json::Value::String(s) => parse_importo_flessibile(s),
+                _ => 0.0,
+            };
+        }
+    }
+    0.0
+}
+
+fn costo_al_km_da_impostazioni(rows: &[serde_json::Value]) -> Option<f64> {
     for row in rows {
         let chiave = get_field_any(
             row,
@@ -1518,38 +1670,30 @@ fn costo_al_km_da_impostazioni(rows: &[serde_json::Value]) -> f64 {
                 "Impostazione_Nome",
             ],
         );
-        if !chiave.eq_ignore_ascii_case("CostoAlKm") {
+        if !chiave_impostazione_e_costo_km(&chiave) {
             continue;
         }
-        let valore = get_numeric_any(
-            row,
-            &[
-                "Valore",
-                "VALORE",
-                "Valore_Impostazione",
-                "Impostazione_Valore",
-                "ValoreNumerico",
-                "CostoAlKm",
-            ],
-        );
+        let valore = valore_numerico_impostazione(row);
         if valore > 0.0 {
-            return valore;
+            return Some(valore);
         }
     }
-    0.70
+    None
 }
 
 async fn fetch_costo_al_km(client: &supabase::SupabaseClient) -> Result<f64, String> {
     let filter = "Impostazione=eq.CostoAlKm";
-    let rows = client
-        .fetch_impostazioni(Some(filter))
-        .await
-        .map_err(|e| format_supabase_error(&e))?;
-
-    if !rows.is_empty() {
-        let v = costo_al_km_da_impostazioni(&rows);
-        if v > 0.0 {
-            return Ok(v);
+    match client.fetch_impostazioni(Some(filter)).await {
+        Ok(rows) => {
+            if let Some(v) = costo_al_km_da_impostazioni(&rows) {
+                return Ok(v);
+            }
+        }
+        Err(e) => {
+            println!(
+                "⚠️ Filtro CostoAlKm non riuscito ({}), leggo tutte le impostazioni",
+                e
+            );
         }
     }
 
@@ -1557,7 +1701,7 @@ async fn fetch_costo_al_km(client: &supabase::SupabaseClient) -> Result<f64, Str
         .fetch_impostazioni(None)
         .await
         .map_err(|e| format_supabase_error(&e))?;
-    Ok(costo_al_km_da_impostazioni(&all))
+    Ok(costo_al_km_da_impostazioni(&all).unwrap_or(0.70))
 }
 
 const NOME_IMP_ULTIMI_SERVIZI_POPUP: &str = "ULTIMI SERVIZI NEL POPUP";
@@ -2746,6 +2890,10 @@ fn supabase_row_to_servizio_completo(
         operatore_testo: get_field_any(row, &["Oper", "OPER", "Operatore"]),
         mezzo_usato: String::new(),
         mezzo: get_field_any(row, &["Mezzo", "MEZZO"]),
+        mezzo_numero: get_field_any(row, &["Mezzo_Numero", "MEZZO_NUMERO"]),
+        mezzo_marca: get_field_any(row, &["Mezzo_Marca", "MEZZO_MARCA"]),
+        mezzo_modello: get_field_any(row, &["Mezzo_Modello", "MEZZO_MODELLO"]),
+        mezzo_targa: get_field_any(row, &["Mezzo_Targa", "MEZZO_TARGA"]),
         tempo: build_tempo_row(row),
         km: get_field_any(row, &["Km", "KM"]),
         km_uscita: get_field_any(
@@ -6131,6 +6279,15 @@ fn build_automezzo_body(
             "Scadenza_Assicurazione",
         ),
         (
+            automezzo.scadenza_revisione.as_str(),
+            &[
+                "Scadenza_Revisione",
+                "SCADENZA REVISIONE",
+                "ScadenzaRevisione",
+            ][..],
+            "Scadenza_Revisione",
+        ),
+        (
             automezzo.scadenza_bollo.as_str(),
             &["Scadenza_Bollo", "SCADENZA BOLLO", "ScadenzaBollo"][..],
             "Scadenza_Bollo",
@@ -6299,6 +6456,253 @@ async fn save_automezzo(automezzo: Automezzo) -> Result<(), String> {
     }
 }
 
+fn stato_servizio_eseguito(stato: &str) -> bool {
+    stato.trim().to_uppercase() == "ESEGUITO"
+}
+
+fn stato_servizio_da_eseguire(stato: &str) -> bool {
+    stato.trim().to_uppercase() == "DA ESEGUIRE"
+}
+
+fn stato_servizio_riga(row: &serde_json::Value) -> String {
+    get_field_any(
+        row,
+        &["StatoServizio", "STATOSERVIZIO", "Stato_Servizio"],
+    )
+}
+
+enum ColonneMezzoScheda {
+    Presenti,
+    Assenti,
+    Errore(String),
+}
+
+/// Le colonne Mezzo_Numero / Marca / Modello / Targa esistono solo dopo lo script SQL.
+async fn stato_colonne_mezzo_scheda() -> ColonneMezzoScheda {
+    static PRONTE: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    if PRONTE.lock().map(|g| *g).unwrap_or(false) {
+        return ColonneMezzoScheda::Presenti;
+    }
+
+    let esito = {
+        let guard = get_supabase_client().lock().await;
+        match guard.as_ref() {
+            Some(client) => client.colonna_servizi_esiste("Mezzo_Numero").await,
+            None => Err("Client Supabase non disponibile".to_string()),
+        }
+    };
+
+    match esito {
+        Ok(true) => {
+            if let Ok(mut g) = PRONTE.lock() {
+                *g = true;
+            }
+            ColonneMezzoScheda::Presenti
+        }
+        Ok(false) => ColonneMezzoScheda::Assenti,
+        Err(e) => ColonneMezzoScheda::Errore(e),
+    }
+}
+
+fn scrivi_campi_mezzo_scheda(
+    body: &mut serde_json::Map<String, serde_json::Value>,
+    auto: &Automezzo,
+) {
+    body.insert(
+        "Mezzo_Numero".to_string(),
+        serde_json::json!(auto.id.to_string()),
+    );
+    body.insert(
+        "Mezzo_Marca".to_string(),
+        serde_json::json!(auto.marca.trim()),
+    );
+    body.insert(
+        "Mezzo_Modello".to_string(),
+        serde_json::json!(auto.modello.trim()),
+    );
+    body.insert(
+        "Mezzo_Targa".to_string(),
+        serde_json::json!(auto.targa.trim()),
+    );
+}
+
+/// Se il servizio è ESEGUITO, salva numero, marca, modello e targa del mezzo.
+/// Se le colonne non ci sono ancora, il salvataggio del servizio continua lo stesso.
+async fn memorizza_mezzo_nel_body_se_eseguito(
+    body: &mut serde_json::Map<String, serde_json::Value>,
+    payload: &UpdateServizioPayload,
+) {
+    let stato = payload.stato_servizio.as_deref().unwrap_or("");
+    if !stato_servizio_eseguito(stato) {
+        return;
+    }
+    let mezzo_raw = payload.mezzo.as_deref().unwrap_or("").trim();
+    if mezzo_raw.is_empty() {
+        return;
+    }
+    if !matches!(
+        stato_colonne_mezzo_scheda().await,
+        ColonneMezzoScheda::Presenti
+    ) {
+        return;
+    }
+    let lista = match get_all_automezzi().await {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let chiave = normalize_mezzo_key(mezzo_raw);
+    let Some(auto) = lista
+        .iter()
+        .find(|a| normalize_mezzo_key(&a.id.to_string()) == chiave)
+    else {
+        return;
+    };
+    scrivi_campi_mezzo_scheda(body, auto);
+}
+
+async fn servizi_assegnati_al_mezzo(id_automezzo: u32) -> Result<Vec<serde_json::Value>, String> {
+    let filtro = format!("Mezzo=eq.{}", id_automezzo);
+    fetch_servizi_supabase(Some(&filtro)).await
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ServizioDaSpostare {
+    id: u32,
+    data_prelievo: String,
+    ora_inizio: String,
+    socio_trasportato: String,
+    operatore: String,
+    stato_servizio: String,
+}
+
+#[tauri::command]
+async fn get_servizi_da_eseguire_mezzo(mezzo: String) -> Result<Vec<ServizioDaSpostare>, String> {
+    ensure_supabase_client().await?;
+    let id = normalize_mezzo_key(&mezzo).parse::<u32>().unwrap_or(0);
+    if id == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut rows = servizi_assegnati_al_mezzo(id).await?;
+    rows.retain(|row| stato_servizio_da_eseguire(&stato_servizio_riga(row)));
+    rows.sort_by(|a, b| {
+        servizio_data_raw(a)
+            .cmp(&servizio_data_raw(b))
+            .then(servizio_ora_prelievo(a).cmp(&servizio_ora_prelievo(b)))
+    });
+
+    let nominativi = fetch_idsocio_nominativo_map().await;
+    let mut out = Vec::new();
+    for row in rows {
+        let id_servizio = servizio_id_from_row(&row);
+        if id_servizio == 0 {
+            continue;
+        }
+        out.push(ServizioDaSpostare {
+            id: id_servizio,
+            data_prelievo: servizio_data_italiana(&row),
+            ora_inizio: servizio_ora_prelievo(&row),
+            socio_trasportato: resolve_trasportato_nome(&row, &nominativi),
+            operatore: resolve_operatore_nome(&row, &nominativi),
+            stato_servizio: stato_servizio_riga(&row),
+        });
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Deserialize)]
+struct SpostaMezzoRiga {
+    id: u32,
+    mezzo: String,
+}
+
+#[tauri::command]
+async fn sposta_mezzo_servizi(righe: Vec<SpostaMezzoRiga>) -> Result<(), String> {
+    ensure_supabase_client().await?;
+    if righe.is_empty() {
+        return Err("Nessun servizio da spostare".to_string());
+    }
+    for riga in &righe {
+        if riga.id == 0 || riga.mezzo.trim().is_empty() {
+            return Err("Scegli un mezzo per ogni servizio".to_string());
+        }
+    }
+
+    let guard = get_supabase_client().lock().await;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Client Supabase non disponibile".to_string())?;
+    for riga in &righe {
+        let mut body = serde_json::Map::new();
+        body.insert(
+            "Mezzo".to_string(),
+            serde_json::json!(riga.mezzo.trim()),
+        );
+        client
+            .patch_servizio(riga.id, &body)
+            .await
+            .map_err(|e| format_supabase_error(&e))?;
+    }
+    Ok(())
+}
+
+const MSG_SQL_MEZZO_SCHEDA: &str = "Prima di eliminare il mezzo esegui in Supabase lo script supabase-servizi-mezzo-scheda.sql. Così i servizi già eseguiti conservano numero, marca, modello e targa.";
+
+async fn memorizza_mezzo_sui_servizi_eseguiti(id_automezzo: u32) -> Result<(), String> {
+    let rows = servizi_assegnati_al_mezzo(id_automezzo).await?;
+    let da_eseguire = rows
+        .iter()
+        .filter(|row| stato_servizio_da_eseguire(&stato_servizio_riga(row)))
+        .count();
+    if da_eseguire > 0 {
+        return Err(format!(
+            "Questo mezzo ha {} servizi ancora DA ESEGUIRE. Cambia il mezzo su quei servizi prima di eliminarlo.",
+            da_eseguire
+        ));
+    }
+
+    let ids_eseguiti: Vec<u32> = rows
+        .iter()
+        .filter(|row| stato_servizio_eseguito(&stato_servizio_riga(row)))
+        .map(servizio_id_from_row)
+        .filter(|id| *id > 0)
+        .collect();
+    if ids_eseguiti.is_empty() {
+        return Ok(());
+    }
+
+    match stato_colonne_mezzo_scheda().await {
+        ColonneMezzoScheda::Assenti => return Err(MSG_SQL_MEZZO_SCHEDA.to_string()),
+        ColonneMezzoScheda::Errore(e) => {
+            return Err(format!(
+                "Non riesco a controllare le colonne del mezzo sulla scheda: {}",
+                e
+            ));
+        }
+        ColonneMezzoScheda::Presenti => {}
+    }
+
+    let lista = get_all_automezzi().await?;
+    let auto = lista
+        .iter()
+        .find(|a| a.id == id_automezzo)
+        .ok_or_else(|| "Mezzo non trovato".to_string())?;
+    let mut body = serde_json::Map::new();
+    scrivi_campi_mezzo_scheda(&mut body, auto);
+
+    let guard = get_supabase_client().lock().await;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Client Supabase non disponibile".to_string())?;
+    for id in ids_eseguiti {
+        client
+            .patch_servizio(id, &body)
+            .await
+            .map_err(|e| format_supabase_error(&e))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn delete_automezzo(id_automezzo: u32) -> Result<(), String> {
     println!("=== delete_automezzo IdAutomezzo={} ===", id_automezzo);
@@ -6308,6 +6712,7 @@ async fn delete_automezzo(id_automezzo: u32) -> Result<(), String> {
     }
 
     ensure_supabase_client().await?;
+    memorizza_mezzo_sui_servizi_eseguiti(id_automezzo).await?;
 
     let client_guard = get_supabase_client().lock().await;
     if let Some(client) = client_guard.as_ref() {
@@ -6821,6 +7226,9 @@ struct AppuntoRecord {
     /// Foto ridotta, come data:image/jpeg;base64,...
     #[serde(default)]
     immagine: String,
+    /// Quando è stato creato. Serve a mettere il più recente in fondo.
+    #[serde(default)]
+    created_at: String,
 }
 
 fn default_visibilita_privato() -> String {
@@ -6943,6 +7351,7 @@ fn supabase_row_to_appunto(row: &serde_json::Value) -> AppuntoRecord {
         destinatari_nomi: Vec::new(),
         num_risposte: 0,
         immagine: get_field_any(row, &["immagine", "Immagine", "IMMAGINE"]),
+        created_at: get_field_any(row, &["created_at", "CreatedAt", "createdAt"]),
     }
 }
 
@@ -7166,17 +7575,21 @@ async fn get_appunti_giorno(user_id: String, data: String) -> Result<Vec<Appunto
             }
         }
 
+        // Dal più vecchio al più nuovo: un appunto appena aggiunto resta sotto.
         list.sort_by(|a, b| {
-            let own_a = if a.user_id == uid { 0 } else { 1 };
-            let own_b = if b.user_id == uid { 0 } else { 1 };
-            own_a
-                .cmp(&own_b)
+            let ta = if a.created_at.trim().is_empty() {
+                "9999"
+            } else {
+                a.created_at.as_str()
+            };
+            let tb = if b.created_at.trim().is_empty() {
+                "9999"
+            } else {
+                b.created_at.as_str()
+            };
+            ta.cmp(tb)
                 .then_with(|| a.ordine.cmp(&b.ordine))
-                .then_with(|| {
-                    a.autore_username
-                        .to_lowercase()
-                        .cmp(&b.autore_username.to_lowercase())
-                })
+                .then_with(|| a.id.cmp(&b.id))
         });
 
         println!("✓ Appunti giorno {}: {} riga/e", day, list.len());
@@ -8804,6 +9217,44 @@ async fn get_idsocio_con_servizi() -> Result<Vec<String>, String> {
     Ok(list)
 }
 
+/// IdSocio con almeno un servizio nell'anno indicato (data di prelievo).
+#[tauri::command]
+async fn get_idsocio_con_servizi_anno(anno: u32) -> Result<Vec<String>, String> {
+    println!("=== get_idsocio_con_servizi_anno {} ===", anno);
+    if anno < 1990 || anno > 2100 {
+        return Err("Anno non valido".to_string());
+    }
+
+    ensure_supabase_client().await?;
+    let guard = get_supabase_client().lock().await;
+    let client = guard
+        .as_ref()
+        .ok_or_else(|| "Client Supabase non disponibile".to_string())?;
+
+    let filtro = servizi_filter_anno(anno);
+    let rows = client
+        .fetch_table("servizi", Some(&filtro), Some("IdSocio"), None)
+        .await
+        .map_err(|e| format_supabase_error(&e))?;
+
+    let mut set = std::collections::HashSet::new();
+    for row in rows {
+        let id = get_field_any(&row, &["IdSocio", "IDSOCIO", "idsocio"]);
+        let trimmed = id.trim();
+        if !trimmed.is_empty() {
+            set.insert(trimmed.to_string());
+        }
+    }
+    let mut list: Vec<String> = set.into_iter().collect();
+    list.sort_by(|a, b| {
+        a.parse::<u64>()
+            .unwrap_or(0)
+            .cmp(&b.parse::<u64>().unwrap_or(0))
+    });
+    println!("✓ IdSocio con servizi nel {}: {}", anno, list.len());
+    Ok(list)
+}
+
 /// IdSocio e nominativi operatore presenti in almeno un servizio.
 #[derive(Serialize)]
 struct OperatoriConServiziResult {
@@ -10362,6 +10813,7 @@ async fn update_servizio_completo(payload: UpdateServizioPayload) -> Result<(), 
         false,
         true,
     );
+    memorizza_mezzo_nel_body_se_eseguito(&mut body, &payload).await;
 
     let guard = get_supabase_client().lock().await;
     let client = guard
@@ -11076,6 +11528,7 @@ async fn create_servizio(payload: UpdateServizioPayload) -> Result<u32, String> 
         true,
         false,
     );
+    memorizza_mezzo_nel_body_se_eseguito(&mut body, &payload).await;
 
     if body.is_empty() {
         return Err("Nessun dato da salvare per il nuovo servizio".to_string());
@@ -11829,6 +12282,8 @@ fn main() {
             save_automezzo,
             create_automezzo,
             delete_automezzo,
+            get_servizi_da_eseguire_mezzo,
+            sposta_mezzo_servizi,
             get_all_tratte,
             save_tratta,
             get_all_dotazioni_mezzi,
@@ -11858,6 +12313,7 @@ fn main() {
             get_servizi_incassati_giorno,
             get_servizi_elenco_pagina,
             get_idsocio_con_servizi,
+            get_idsocio_con_servizi_anno,
             get_operatori_con_servizi,
             get_motivazioni_servizi,
             get_comuni_prelievo_servizi,
@@ -11883,6 +12339,9 @@ fn main() {
             load_config_file,
             init_sharepoint_from_config,
             init_supabase_from_config,
+            attiva_modalita_demo,
+            disattiva_modalita_demo,
+            is_modalita_demo,
             test_supabase_connection,
             check_authentication,
             get_backup_settings,

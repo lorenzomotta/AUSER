@@ -66,10 +66,6 @@
                             <label for="modal-nr-automezzo">N. INTERNO</label>
                             <input type="text" id="modal-nr-automezzo" data-field="nr_automezzo">
                         </div>
-                        <div class="mezzo-form-group mezzo-form-group-colore">
-                            <label for="modal-colore-mezzo">COLORE</label>
-                            <input type="text" id="modal-colore-mezzo" data-field="colore_mezzo">
-                        </div>
                         <div class="mezzo-form-group mezzo-form-group-marca">
                             <label for="modal-marca">MARCA</label>
                             <input type="text" id="modal-marca" data-field="marca">
@@ -96,11 +92,23 @@
                             <label for="modal-scadenza-assic">SCAD. ASSIC.</label>
                             <input type="text" id="modal-scadenza-assic" data-field="scadenza_assicurazione" placeholder="gg/mm/aaaa">
                         </div>
+                        <div class="mezzo-form-group mezzo-form-group-scadenza">
+                            <label for="modal-scadenza-revisione">SCAD. REVISIONE</label>
+                            <input type="text" id="modal-scadenza-revisione" data-field="scadenza_revisione" placeholder="gg/mm/aaaa">
+                        </div>
                         <div class="mezzo-form-group mezzo-form-group-inservizio">
                             <label>IN SERV.</label>
                             <div class="mezzo-checkbox-container">
                                 <input type="checkbox" id="modal-in-servizio" data-field="in_servizio" checked>
                             </div>
+                        </div>
+                        <div class="mezzo-form-group mezzo-form-group-colore">
+                            <label for="modal-colore-mezzo">COLORE NEL PLANNING</label>
+                            <div class="mezzo-colore-riga">
+                                <button type="button" class="mezzo-colore-apri" style="background:#ffffff" title="Apri i 256 colori" aria-label="Apri i 256 colori"></button>
+                                <input type="text" id="modal-colore-mezzo" data-field="colore_mezzo">
+                            </div>
+                            <p class="mezzo-colore-avviso" aria-live="polite"></p>
                         </div>
                     </div>
                 </div>
@@ -113,6 +121,36 @@
             <div class="mezzi-modal-footer">
                 <button type="button" class="btn-modal-annulla" id="btn-modal-nuovo-annulla">ANNULLA</button>
                 <button type="button" class="btn-modal-salva" id="btn-modal-nuovo-salva">SALVA</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="mezzi-dialog-sposta" class="mezzi-dialog-overlay mezzi-dialog-sposta-overlay" hidden aria-hidden="true">
+        <div class="mezzi-dialog mezzi-dialog-sposta" role="dialog" aria-modal="true" aria-labelledby="mezzi-dialog-sposta-titolo">
+            <h2 id="mezzi-dialog-sposta-titolo" class="mezzi-sposta-titolo">Servizi ancora da eseguire</h2>
+            <p id="mezzi-dialog-sposta-testo" class="mezzi-sposta-testo"></p>
+            <div class="mezzi-sposta-tutti">
+                <label for="mezzi-sposta-tutti-select">Stesso mezzo per tutti</label>
+                <select id="mezzi-sposta-tutti-select"></select>
+            </div>
+            <div class="mezzi-sposta-tabella-wrap">
+                <table class="mezzi-sposta-tabella">
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Ora</th>
+                            <th>Trasportato</th>
+                            <th>Operatore</th>
+                            <th>Nuovo mezzo</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mezzi-sposta-tbody"></tbody>
+                </table>
+            </div>
+            <p id="mezzi-dialog-sposta-status" class="mezzi-sposta-status" aria-live="polite"></p>
+            <div class="mezzi-dialog-actions">
+                <button type="button" id="mezzi-dialog-sposta-si" class="mezzi-dialog-btn mezzi-dialog-btn-sposta">SPOSTA I SERVIZI</button>
+                <button type="button" id="mezzi-dialog-sposta-no" class="mezzi-dialog-btn mezzi-dialog-btn-no">ANNULLA</button>
             </div>
         </div>
     </div>

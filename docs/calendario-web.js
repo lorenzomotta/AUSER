@@ -18,7 +18,7 @@ import {
     normalizzaPayloadTratta,
     htmlContenutoRiepilogoTratta,
     mergeTrattaInNote
-} from './tratta-riepilogo.js';
+} from './tratta-riepilogo.js?v=2';
 import {
     isUtenteAdmin,
     htmlDettaglioServizioEditabile,

@@ -539,7 +539,12 @@ async function loadTratte() {
         }
 
         const result = await invoke('get_all_tratte');
-        costoAlKmGlobale = typeof result?.costo_al_km === 'number' ? result.costo_al_km : 0.70;
+        const tariffaLetta = result?.costo_al_km ?? result?.costoAlKm;
+        const tariffaNumero = typeof tariffaLetta === 'number'
+            ? tariffaLetta
+            : parseItalianNumber(tariffaLetta);
+        // 0 = Impostazioni non arrivate: si tiene il valore già calcolato su ogni riga
+        costoAlKmGlobale = tariffaNumero > 0 ? tariffaNumero : 0;
         const rows = Array.isArray(result?.tratte) ? result.tratte : (Array.isArray(result) ? result : []);
         allTratte = rows.map((t) => applicaTariffaECalcoli(normalizeTrattaFromApi(t)));
         renderTratteList(allTratte);

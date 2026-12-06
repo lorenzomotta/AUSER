@@ -1,7 +1,7 @@
 /**
  * Servizio ripetuto su più date (Nuovo Servizio).
- * Stessi dati di base; per ogni data si possono cambiare ora, operatore e mezzo.
- * Il pagamento resta unico (importo sul primo servizio, stessa ricevuta su tutti).
+ * Stessi dati di base; per ogni data si possono cambiare ora, operatore, mezzo,
+ * donazione, numero ricevuta e data ricevuta.
  */
 
 import { aggiornaHintKmOperatore } from './operatore-km-mese.js';
@@ -91,9 +91,44 @@ export function setupRipetiServizio(deps = {}) {
             data: tr.querySelector('.ns-ripeti-data'),
             ora: tr.querySelector('.ns-ripeti-ora'),
             operatore: tr.querySelector('.ns-ripeti-operatore'),
+            accompagnatore: tr.querySelector('.ns-ripeti-accompagnatore'),
             mezzo: tr.querySelector('.ns-ripeti-mezzo'),
+            donazione: tr.querySelector('.ns-ripeti-donazione'),
+            numeroRicevuta: tr.querySelector('.ns-ripeti-ricevuta'),
+            dataRicevuta: tr.querySelector('.ns-ripeti-data-ricevuta'),
             kmHint: tr.querySelector('.ns-km-operatore-hint')
         };
+    }
+
+    function meseDiDataIso(iso) {
+        const s = String(iso || '').trim().slice(0, 7);
+        return /^\d{4}-\d{2}$/.test(s) ? s : '';
+    }
+
+    function stessoOperatoreRiga(a, b) {
+        const na = String(a || '').trim().toLowerCase();
+        const nb = String(b || '').trim().toLowerCase();
+        return na !== '' && na === nb;
+    }
+
+    /** Righe già inserite prima di questa: stesso operatore, stesso mese, data precedente. */
+    function contaAltreRigheStessoMese(tr) {
+        const c = campiRiga(tr);
+        const nome = c.operatore?.value || '';
+        const data = String(c.data?.value || '').trim().slice(0, 10);
+        const mese = meseDiDataIso(data);
+        if (!String(nome).trim() || !mese) return 0;
+        const tutte = righe();
+        const idx = tutte.indexOf(tr);
+        return tutte.filter((altra, i) => {
+            if (altra === tr) return false;
+            const a = campiRiga(altra);
+            const dataAltra = String(a.data?.value || '').trim().slice(0, 10);
+            if (!stessoOperatoreRiga(a.operatore?.value, nome)) return false;
+            if (meseDiDataIso(dataAltra) !== mese) return false;
+            if (dataAltra < data) return true;
+            return dataAltra === data && i < idx;
+        }).length;
     }
 
     function aggiornaHintKmRiga(tr) {
@@ -111,7 +146,8 @@ export function setupRipetiServizio(deps = {}) {
             kmReali: typeof deps.getKmReali === 'function' ? deps.getKmReali() : '',
             richiedente: typeof deps.getRichiedente === 'function' ? deps.getRichiedente() : '',
             comuneDestinazione: val('ns-comune-destinazione'),
-            comunePrelievo: val('ns-comune-prelievo')
+            comunePrelievo: val('ns-comune-prelievo'),
+            serviziExtraStessoMese: contaAltreRigheStessoMese(tr)
         });
     }
 
@@ -127,7 +163,11 @@ export function setupRipetiServizio(deps = {}) {
                 data: val('ns-data-prelievo'),
                 ora: val('ns-ora-inizio'),
                 operatore: val('ns-operatore'),
-                mezzo: val('ns-mezzo')
+                accompagnatore: val('ns-accompagnatore'),
+                mezzo: val('ns-mezzo'),
+                pagamento: val('ns-pagamento'),
+                numeroRicevuta: val('ns-numero-ricevuta'),
+                dataRicevuta: val('ns-data-ricevuta')
             };
         }
         const c = campiRiga(ultima);
@@ -135,8 +175,23 @@ export function setupRipetiServizio(deps = {}) {
             data: c.data?.value || '',
             ora: c.ora?.value || val('ns-ora-inizio'),
             operatore: c.operatore?.value || val('ns-operatore'),
-            mezzo: c.mezzo?.value || val('ns-mezzo')
+            accompagnatore: c.accompagnatore?.value || val('ns-accompagnatore'),
+            mezzo: c.mezzo?.value || val('ns-mezzo'),
+            pagamento: c.donazione?.value || '',
+            numeroRicevuta: c.numeroRicevuta?.value || '',
+            dataRicevuta: c.dataRicevuta?.value || ''
         };
+    }
+
+    function formattaDonazioneRiga(testo) {
+        const raw = String(testo || '').trim();
+        if (!raw) return '';
+        const pulito = raw.replace(/€/g, '').replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+        const numero = parseFloat(pulito);
+        if (!pulito || Number.isNaN(numero)) return raw;
+        const parti = numero.toFixed(2).split('.');
+        parti[0] = parti[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        return `${parti[0]},${parti[1]} €`;
     }
 
     function aggiornaConteggio() {
@@ -156,7 +211,7 @@ export function setupRipetiServizio(deps = {}) {
         deps.onConteggioCambio?.(isAttivo() ? n : 1);
     }
 
-    function creaRiga({ data, ora, operatore, mezzo }, isPrima) {
+    function creaRiga({ data, ora, operatore, accompagnatore, mezzo, pagamento, numeroRicevuta, dataRicevuta }, isPrima) {
         rigaSeq += 1;
         const uid = rigaSeq;
         const tr = document.createElement('tr');
@@ -175,7 +230,22 @@ export function setupRipetiServizio(deps = {}) {
                 <p class="ns-km-operatore-hint ns-km-operatore-hint-riga" id="ns-ripeti-km-${uid}" hidden></p>
             </td>
             <td>
+                <select class="ns-input ns-ripeti-accompagnatore" id="ns-ripeti-accompagnatore-${uid}"></select>
+            </td>
+            <td>
                 <select class="ns-input ns-ripeti-mezzo" id="ns-ripeti-mezzo-${uid}"></select>
+            </td>
+            <td>
+                <input type="text" class="ns-input ns-ripeti-donazione" id="ns-ripeti-donazione-${uid}"
+                    value="${escapeHtml(pagamento || '')}" placeholder="es. 5,00" inputmode="decimal">
+            </td>
+            <td>
+                <input type="text" class="ns-input ns-ripeti-ricevuta" id="ns-ripeti-ricevuta-${uid}"
+                    value="${escapeHtml(numeroRicevuta || '')}" placeholder="n.">
+            </td>
+            <td>
+                <input type="date" class="ns-input ns-ripeti-data-ricevuta" id="ns-ripeti-data-ric-${uid}"
+                    value="${escapeHtml(dataRicevuta || '')}">
             </td>
             <td class="ns-ripeti-azioni-riga">
                 ${isPrima
@@ -185,8 +255,10 @@ export function setupRipetiServizio(deps = {}) {
         `;
         const c = campiRiga(tr);
         copiaOpzioniSelect('ns-operatore', c.operatore);
+        copiaOpzioniSelect('ns-accompagnatore', c.accompagnatore);
         copiaOpzioniSelect('ns-mezzo', c.mezzo);
         if (c.operatore) c.operatore.value = operatore || '';
+        if (c.accompagnatore) c.accompagnatore.value = accompagnatore || '';
         if (c.mezzo) c.mezzo.value = mezzo || '';
         aggiornaHintKmRiga(tr);
         return tr;
@@ -199,7 +271,11 @@ export function setupRipetiServizio(deps = {}) {
             data: val('ns-data-prelievo'),
             ora: val('ns-ora-inizio'),
             operatore: val('ns-operatore'),
-            mezzo: val('ns-mezzo')
+            accompagnatore: val('ns-accompagnatore'),
+            mezzo: val('ns-mezzo'),
+            pagamento: val('ns-pagamento'),
+            numeroRicevuta: val('ns-numero-ricevuta'),
+            dataRicevuta: val('ns-data-ricevuta')
         }, true));
     }
 
@@ -215,11 +291,26 @@ export function setupRipetiServizio(deps = {}) {
             copiaOpzioniSelect('ns-operatore', c.operatore);
             c.operatore.value = val('ns-operatore');
         }
+        if (c.accompagnatore) {
+            copiaOpzioniSelect('ns-accompagnatore', c.accompagnatore);
+            c.accompagnatore.value = val('ns-accompagnatore');
+        }
         if (c.mezzo) {
             copiaOpzioniSelect('ns-mezzo', c.mezzo);
             c.mezzo.value = val('ns-mezzo');
         }
+        if (c.donazione) c.donazione.value = val('ns-pagamento');
+        if (c.numeroRicevuta) c.numeroRicevuta.value = val('ns-numero-ricevuta');
+        if (c.dataRicevuta) c.dataRicevuta.value = val('ns-data-ricevuta');
         syncInCorso = false;
+    }
+
+    function impostaCampoSenzaEvento(id, valore) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const nuovo = valore || '';
+        if (String(el.value || '') === String(nuovo)) return;
+        el.value = nuovo;
     }
 
     function syncPrimaRigaVersoForm(campo) {
@@ -238,7 +329,17 @@ export function setupRipetiServizio(deps = {}) {
         if (campo === 'data' || campo === 'all') imposta('ns-data-prelievo', c.data?.value || '');
         if (campo === 'ora' || campo === 'all') imposta('ns-ora-inizio', c.ora?.value || '');
         if (campo === 'operatore' || campo === 'all') imposta('ns-operatore', c.operatore?.value || '');
+        if (campo === 'accompagnatore' || campo === 'all') imposta('ns-accompagnatore', c.accompagnatore?.value || '');
         if (campo === 'mezzo' || campo === 'all') imposta('ns-mezzo', c.mezzo?.value || '');
+        if (campo === 'pagamento' || campo === 'all') {
+            impostaCampoSenzaEvento('ns-pagamento', c.donazione?.value || '');
+        }
+        if (campo === 'ricevuta' || campo === 'all') {
+            impostaCampoSenzaEvento('ns-numero-ricevuta', c.numeroRicevuta?.value || '');
+        }
+        if (campo === 'dataRicevuta' || campo === 'all') {
+            impostaCampoSenzaEvento('ns-data-ricevuta', c.dataRicevuta?.value || '');
+        }
         syncInCorso = false;
     }
 
@@ -250,9 +351,14 @@ export function setupRipetiServizio(deps = {}) {
             data: dataIso,
             ora: last.ora,
             operatore: last.operatore,
-            mezzo: last.mezzo
+            accompagnatore: last.accompagnatore,
+            mezzo: last.mezzo,
+            pagamento: last.pagamento,
+            numeroRicevuta: last.numeroRicevuta,
+            dataRicevuta: last.dataRicevuta
         }, false));
         aggiornaConteggio();
+        aggiornaHintKmTutteLeRighe();
         const nuova = righe().at(-1)?.querySelector('.ns-ripeti-data');
         nuova?.focus();
     }
@@ -278,7 +384,11 @@ export function setupRipetiServizio(deps = {}) {
                 dataIso: String(c.data?.value || '').trim(),
                 ora: String(c.ora?.value || '').trim(),
                 operatore: String(c.operatore?.value || '').trim(),
-                mezzo: String(c.mezzo?.value || '').trim()
+                accompagnatore: String(c.accompagnatore?.value || '').trim(),
+                mezzo: String(c.mezzo?.value || '').trim(),
+                pagamento: String(c.donazione?.value || '').trim(),
+                numeroRicevuta: String(c.numeroRicevuta?.value || '').trim(),
+                dataRicevuta: String(c.dataRicevuta?.value || '').trim()
             };
         });
     }
@@ -355,10 +465,13 @@ export function setupRipetiServizio(deps = {}) {
         righe().forEach((tr) => {
             const c = campiRiga(tr);
             const op = c.operatore?.value || '';
+            const acc = c.accompagnatore?.value || '';
             const mz = c.mezzo?.value || '';
             copiaOpzioniSelect('ns-operatore', c.operatore);
+            copiaOpzioniSelect('ns-accompagnatore', c.accompagnatore);
             copiaOpzioniSelect('ns-mezzo', c.mezzo);
             if (c.operatore) c.operatore.value = op;
+            if (c.accompagnatore) c.accompagnatore.value = acc;
             if (c.mezzo) c.mezzo.value = mz;
         });
     }
@@ -387,6 +500,7 @@ export function setupRipetiServizio(deps = {}) {
         if (!tr || righe()[0] === tr) return;
         tr.remove();
         aggiornaConteggio();
+        aggiornaHintKmTutteLeRighe();
     });
 
     tbody?.addEventListener('input', (e) => {
@@ -396,7 +510,7 @@ export function setupRipetiServizio(deps = {}) {
         }
         const tr = el.closest('tr');
         if (tr && (el.classList.contains('ns-ripeti-data') || el.classList.contains('ns-ripeti-operatore'))) {
-            aggiornaHintKmRiga(tr);
+            aggiornaHintKmTutteLeRighe();
         }
     });
 
@@ -413,17 +527,26 @@ export function setupRipetiServizio(deps = {}) {
             syncPrimaRigaVersoForm('ora');
         } else if (el.classList.contains('ns-ripeti-operatore') && isPrima) {
             syncPrimaRigaVersoForm('operatore');
+        } else if (el.classList.contains('ns-ripeti-accompagnatore') && isPrima) {
+            syncPrimaRigaVersoForm('accompagnatore');
         } else if (el.classList.contains('ns-ripeti-mezzo') && isPrima) {
             syncPrimaRigaVersoForm('mezzo');
+        } else if (el.classList.contains('ns-ripeti-donazione') && isPrima) {
+            syncPrimaRigaVersoForm('pagamento');
+        } else if (el.classList.contains('ns-ripeti-ricevuta') && isPrima) {
+            syncPrimaRigaVersoForm('ricevuta');
+        } else if (el.classList.contains('ns-ripeti-data-ricevuta') && isPrima) {
+            syncPrimaRigaVersoForm('dataRicevuta');
         }
 
         if (el.classList.contains('ns-ripeti-data') || el.classList.contains('ns-ripeti-operatore')) {
-            aggiornaHintKmRiga(tr);
+            aggiornaHintKmTutteLeRighe();
             if (!isPrima && el.classList.contains('ns-ripeti-operatore')) {
                 deps.onCambioOperatoreRiga?.(
                     c.operatore?.value || '',
                     c.data?.value || '',
-                    c.kmHint
+                    c.kmHint,
+                    contaAltreRigheStessoMese(tr)
                 );
             }
         }
@@ -437,16 +560,24 @@ export function setupRipetiServizio(deps = {}) {
         }
     });
 
-    ['ns-data-prelievo', 'ns-ora-inizio', 'ns-operatore', 'ns-mezzo'].forEach((id) => {
+    tbody?.addEventListener('focusout', (e) => {
+        const el = e.target;
+        if (!el.classList?.contains('ns-ripeti-donazione')) return;
+        el.value = formattaDonazioneRiga(el.value);
+        const tr = el.closest('tr');
+        if (tr && righe()[0] === tr) syncPrimaRigaVersoForm('pagamento');
+    });
+
+    ['ns-data-prelievo', 'ns-ora-inizio', 'ns-operatore', 'ns-accompagnatore', 'ns-mezzo', 'ns-pagamento', 'ns-numero-ricevuta', 'ns-data-ricevuta'].forEach((id) => {
         const nodo = document.getElementById(id);
         const onCambio = () => {
             syncFormVersoPrimaRiga();
             if (id === 'ns-data-prelievo' || id === 'ns-operatore') {
-                aggiornaHintKmRiga(righe()[0]);
+                aggiornaHintKmTutteLeRighe();
             }
         };
         nodo?.addEventListener('change', onCambio);
-        if (id === 'ns-data-prelievo') {
+        if (id === 'ns-data-prelievo' || id === 'ns-pagamento' || id === 'ns-numero-ricevuta' || id === 'ns-data-ricevuta') {
             nodo?.addEventListener('input', onCambio);
         }
     });
@@ -460,7 +591,8 @@ export function setupRipetiServizio(deps = {}) {
         reset,
         aggiornaOpzioniNelleRighe,
         aggiornaHintKmTutteLeRighe,
-        setAttivo
+        setAttivo,
+        sincronizzaPagamentoDaForm: syncFormVersoPrimaRiga
     };
 }
 
@@ -476,7 +608,7 @@ function testoNoteSerie(servizio) {
 
 /**
  * True se il servizio è un'occorrenza aggiuntiva di una serie
- * (pagamento unico sul servizio principale).
+ * (stato incasso e data incasso restano sul servizio principale).
  */
 export function isServizioSerieAggiuntivo(servizio) {
     const t = testoNoteSerie(servizio);
@@ -485,10 +617,11 @@ export function isServizioSerieAggiuntivo(servizio) {
     return /sul servizio/i.test(t);
 }
 
-/** True se è il servizio principale di una serie (importo e ricevuta unica). */
+/** True se è il servizio principale di una serie. */
 export function isServizioSeriePrincipale(servizio) {
     const t = testoNoteSerie(servizio);
-    return /Serie di\s+\d+\s+servizi/i.test(t) && /su questo servizio/i.test(t);
+    if (!/Serie di\s+\d+\s+servizi/i.test(t)) return false;
+    return !/sul servizio/i.test(t);
 }
 
 /** ID del servizio principale letto dalle note di un servizio aggiuntivo. */

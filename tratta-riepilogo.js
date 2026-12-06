@@ -12,6 +12,15 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
+/** Toglie la frase di servizio principale, se è rimasta in note già salvate. */
+export function senzaFraseImportoSerie(testo) {
+    return String(testo || '')
+        .replace(/\s*Importo e ricevuta(?:\s+n\.\s*\S+|\s+unica)?\s+su questo servizio\.?/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+\n/g, '\n')
+        .trim();
+}
+
 /** Note da mostrare all'utente (senza blocchi tecnici tratta / tariffa / pagamento cumulativo) */
 export function testoNoteFineVisibile(noteFine) {
     let note = parseTrattaDaNote(noteFine).notePulite;
@@ -22,7 +31,7 @@ export function testoNoteFineVisibile(noteFine) {
         .replace(/\[\[PCUM\]\]([\s\S]*?)\[\[\/PCUM\]\]/g, '')
         .replace(/^\s*\n/, '')
         .trim();
-    return note;
+    return senzaFraseImportoSerie(note);
 }
 
 /** Estrae JSON tratta dalle note e restituisce note senza marker */

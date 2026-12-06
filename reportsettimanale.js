@@ -1,4 +1,7 @@
 // Report Settimanale — servizi per operatore e giorno (Supabase via Tauri)
+import { idMezzo, trovaAutomezzo } from './mezzo-etichetta.js';
+import { initModificaServizio, setupModaleModifica, apriModalModifica } from './modifica-servizio.js';
+
 let invoke;
 
 const GIORNI = [
@@ -14,7 +17,135 @@ const GIORNI = [
 let lunediSettimana = null;
 const serviziSettimanaCache = {};
 let rubricaTelefoniCache = null;
+let mezziCache = null;
 let richiestaReport = 0;
+
+/** Nomi di colore usati in elenco mezzi → colore pieno per la barra. */
+const COLORI_MEZZO = [
+    ['azzurro', '#3d9ad1'],
+    ['celeste', '#5eb6e4'],
+    ['blu', '#2f6fdb'],
+    ['blue', '#2f6fdb'],
+    ['bordeaux', '#8b2942'],
+    ['rosso', '#d64545'],
+    ['red', '#d64545'],
+    ['verde', '#2e9b57'],
+    ['green', '#2e9b57'],
+    ['giallo', '#e0b400'],
+    ['yellow', '#e0b400'],
+    ['arancione', '#e67e22'],
+    ['arancio', '#e67e22'],
+    ['orange', '#e67e22'],
+    ['viola', '#8e44ad'],
+    ['purple', '#8e44ad'],
+    ['rosa', '#e56aa0'],
+    ['pink', '#e56aa0'],
+    ['marrone', '#8d6e63'],
+    ['brown', '#8d6e63'],
+    ['beige', '#c4b496'],
+    ['oro', '#c9a227'],
+    ['gold', '#c9a227'],
+    ['argento', '#9aa0a6'],
+    ['grigio', '#8d9399'],
+    ['grey', '#8d9399'],
+    ['gray', '#8d9399'],
+    ['nero', '#4a4a4a'],
+    ['black', '#4a4a4a']
+];
+
+function normalizzaColore(testo) {
+    return String(testo || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+function nomeColoreBianco(nome) {
+    return nome === 'bianco' || nome === 'bianca' || nome === 'white'
+        || nome.startsWith('bianco ') || nome.startsWith('bianca ')
+        || nome.startsWith('white ');
+}
+
+function hexValido(testo) {
+    const trovato = String(testo || '').trim().match(/^#?([0-9a-f]{6}|[0-9a-f]{3})$/i);
+    if (!trovato) return '';
+    let h = trovato[1];
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    return `#${h.toLowerCase()}`;
+}
+
+function hexChiaroComeBianco(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const r = (n >> 16) & 255;
+    const g = (n >> 8) & 255;
+    const b = n & 255;
+    return r >= 245 && g >= 245 && b >= 245;
+}
+
+/** Sfondo chiaro dello stesso colore, così il nome resta leggibile. */
+function tintaChiara(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const mix = (canale) => Math.round(canale + (255 - canale) * 0.72);
+    const r = mix((n >> 16) & 255);
+    const g = mix((n >> 8) & 255);
+    const b = mix(n & 255);
+    return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** null = niente evidenziazione (bianco, vuoto o colore sconosciuto). */
+export function evidenziazioneDaColoreMezzo(coloreTesto) {
+    const nome = normalizzaColore(coloreTesto);
+    if (!nome || nomeColoreBianco(nome)) return null;
+
+    let hex = hexValido(nome);
+    if (!hex) {
+        const nelTesto = nome.match(/#([0-9a-f]{6}|[0-9a-f]{3})\b/i);
+        if (nelTesto) hex = hexValido(nelTesto[0]);
+    }
+    if (!hex) {
+        let migliore = '';
+        let lunghezza = 0;
+        for (const [chiave, valore] of COLORI_MEZZO) {
+            if ((nome === chiave || nome.includes(chiave)) && chiave.length > lunghezza) {
+                migliore = valore;
+                lunghezza = chiave.length;
+            }
+        }
+        hex = migliore;
+    }
+    if (!hex || hexChiaroComeBianco(hex)) return null;
+    return { sfondo: tintaChiara(hex), bordo: hex };
+}
+
+function idServizioValido(id) {
+    const n = parseInt(id, 10);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    return String(n);
+}
+
+export function testoTooltipMezzo(servizio, mezzi) {
+    const idSalvato = String(servizio?.mezzo || '').trim();
+    if (!idSalvato || idSalvato === '0') return '';
+    const auto = trovaAutomezzo(mezzi, idSalvato);
+    if (!auto) return '';
+    const parti = [
+        idMezzo(auto),
+        String(auto.marca || '').trim(),
+        String(auto.modello || '').trim(),
+        String(auto.targa || '').trim()
+    ].filter(Boolean);
+    return parti.join(' - ');
+}
+
+function evidenziazioneServizio(servizio, mezzi) {
+    const idMezzo = String(servizio?.mezzo || '').trim();
+    if (!idMezzo || idMezzo === '0') return null;
+    const auto = trovaAutomezzo(mezzi, idMezzo);
+    if (!auto) return null;
+    return evidenziazioneDaColoreMezzo(auto.colore_mezzo);
+}
 
 async function initTauri() {
     try {
@@ -146,6 +277,20 @@ function trovaTelefonoOperatore(nomeOperatore, rubrica) {
     return '';
 }
 
+async function fetchMezzi() {
+    if (mezziCache) return mezziCache;
+    if (!isTauri() || !invoke) return [];
+    try {
+        await invoke('init_supabase_from_config').catch(() => {});
+        const list = await invoke('get_all_automezzi');
+        mezziCache = Array.isArray(list) ? list : [];
+        return mezziCache;
+    } catch (error) {
+        console.warn('Mezzi per colore report:', error);
+        return [];
+    }
+}
+
 async function fetchRubricaTelefoni() {
     if (rubricaTelefoniCache) return rubricaTelefoniCache;
     if (!isTauri() || !invoke) {
@@ -174,7 +319,7 @@ function indiceGiornoDaData(dataStr, giorni) {
     return idx >= 0 ? idx : -1;
 }
 
-function costruisciGriglia(servizi, giorni, rubrica) {
+function costruisciGriglia(servizi, giorni, rubrica, mezzi) {
     const righeMap = new Map();
 
     servizi.forEach(servizio => {
@@ -197,7 +342,10 @@ function costruisciGriglia(servizi, giorni, rubrica) {
 
         righeMap.get(nomeNorm).celle[idx].push({
             trasportato,
-            ora: servizio.ora_inizio || ''
+            ora: servizio.ora_inizio || '',
+            id: idServizioValido(servizio.id),
+            tooltip: testoTooltipMezzo(servizio, mezzi),
+            evidenza: evidenziazioneServizio(servizio, mezzi)
         });
     });
 
@@ -248,7 +396,16 @@ function renderCorpo(righe) {
                     const testo = ora
                         ? `<span class="servizio-ora">${escapeHtml(ora)}</span> ${nome}`
                         : nome;
-                    return `<span class="servizio-item">${testo}</span>`;
+                    const classe = it.evidenza
+                        ? 'servizio-item servizio-colore-mezzo'
+                        : 'servizio-item';
+                    const stile = it.evidenza
+                        ? ` style="--mezzo-bg:${it.evidenza.sfondo};--mezzo-bordo:${it.evidenza.bordo}"`
+                        : '';
+                    const titolo = it.tooltip || (it.id ? 'Doppio clic per modificare' : '');
+                    const idAttr = it.id ? ` data-servizio-id="${escapeHtml(it.id)}"` : '';
+                    const titleAttr = titolo ? ` title="${escapeHtml(titolo)}"` : '';
+                    return `<span class="${classe}"${idAttr}${titleAttr}${stile}>${testo}</span>`;
                 })
                 .join('');
             return `<td class="day-cell">${contenuto}</td>`;
@@ -289,16 +446,19 @@ async function caricaReport() {
     renderIntestazione(giorni, numeroSettimana);
 
     try {
-        const servizi = await caricaServiziSettimana(giorni);
+        const [servizi, mezzi] = await Promise.all([
+            caricaServiziSettimana(giorni),
+            fetchMezzi()
+        ]);
         if (richiesta !== richiestaReport) return;
         const rubrica = rubricaTelefoniCache || [];
-        renderCorpo(costruisciGriglia(servizi, giorni, rubrica));
+        renderCorpo(costruisciGriglia(servizi, giorni, rubrica, mezzi));
         setLoading(false);
 
         if (!rubricaTelefoniCache) {
             fetchRubricaTelefoni().then((rubricaAgg) => {
                 if (richiesta !== richiestaReport) return;
-                renderCorpo(costruisciGriglia(servizi, giorni, rubricaAgg));
+                renderCorpo(costruisciGriglia(servizi, giorni, rubricaAgg, mezzi));
             }).catch((error) => console.warn('Rubrica telefoni:', error));
         }
     } catch (error) {
@@ -329,7 +489,39 @@ function vaiSettimanaSuccessiva() {
     caricaReport();
 }
 
+function svuotaCacheServizi() {
+    Object.keys(serviziSettimanaCache).forEach((chiave) => {
+        delete serviziSettimanaCache[chiave];
+    });
+}
+
+async function ricaricaDopoModifica() {
+    svuotaCacheServizi();
+    await caricaReport();
+}
+
+async function apriServizioInModifica(id) {
+    const idNum = parseInt(id, 10);
+    if (!Number.isFinite(idNum) || idNum <= 0) return;
+    if (!isTauri() || !invoke) {
+        alert('Apri il report dall\'applicazione per modificare il servizio.');
+        return;
+    }
+    try {
+        await apriModalModifica(idNum);
+    } catch (error) {
+        console.error(error);
+        alert('Non riesco ad aprire il servizio in modifica.');
+    }
+}
+
 function setupEventListeners() {
+    document.getElementById('report-tbody')?.addEventListener('dblclick', (e) => {
+        const voce = e.target.closest?.('.servizio-item[data-servizio-id]');
+        if (!voce || !document.getElementById('report-tbody')?.contains(voce)) return;
+        apriServizioInModifica(voce.dataset.servizioId);
+    });
+
     document.getElementById('btn-sett-prec')?.addEventListener('click', vaiSettimanaPrecedente);
     document.getElementById('btn-sett-corr')?.addEventListener('click', vaiSettimanaCorrente);
     document.getElementById('btn-sett-succ')?.addEventListener('click', vaiSettimanaSuccessiva);
@@ -357,9 +549,19 @@ function setupEventListeners() {
     });
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
-    await initTauri();
-    lunediSettimana = getLunediSettimana(new Date());
-    setupEventListeners();
-    await caricaReport();
-});
+if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', async () => {
+        await initTauri();
+        initModificaServizio({
+            getInvoke: () => invoke,
+            isTauriEnv: isTauri,
+            trovaServizioLocal: () => null,
+            onSaveSuccess: ricaricaDopoModifica,
+            onDeleteSuccess: ricaricaDopoModifica
+        });
+        setupModaleModifica();
+        lunediSettimana = getLunediSettimana(new Date());
+        setupEventListeners();
+        await caricaReport();
+    });
+}
