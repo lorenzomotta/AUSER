@@ -16,8 +16,9 @@ body {
 }
 
 .ns-container {
-    max-width: 1200px;
-    margin: 0 auto;
+    width: 100%;
+    max-width: none;
+    margin: 0;
     height: 100%;
     max-height: 100%;
     display: flex;
@@ -495,7 +496,7 @@ body {
     grid-template-columns: minmax(150px, 0.85fr) minmax(180px, 1.1fr) minmax(140px, 1fr);
 }
 
-/* Riga 1: Operatore | Mezzo | Dotazioni | ZTL | Assicurazione
+/* Riga 1: Operatore | Mezzo | Dotazioni | ZTL | Assicurazione | Revisione
    Riga 2: Accompagnatore | Note mezzo (span fino a destra) */
 .ns-grid-operatore-mezzo {
     grid-template-columns:
@@ -503,6 +504,7 @@ body {
         minmax(150px, 1.1fr)
         minmax(120px, 0.95fr)
         98px
+        118px
         118px;
     gap: 8px 12px;
     align-items: end;
@@ -740,6 +742,10 @@ body {
     max-width: 112px;
 }
 
+.mod-field-scadenza-revisione {
+    max-width: 118px;
+}
+
 .mod-field-scadenza.mod-scadenza-prossima .mod-input-scadenza {
     background-color: #fff9c4;
 }
@@ -974,7 +980,8 @@ body {
     }
 
     .ns-grid-operatore-mezzo .mod-field-scadenza-ztl,
-    .ns-grid-operatore-mezzo .mod-field-scadenza-assic {
+    .ns-grid-operatore-mezzo .mod-field-scadenza-assic,
+    .ns-grid-operatore-mezzo .mod-field-scadenza-revisione {
         grid-column: auto;
     }
 
@@ -1363,6 +1370,68 @@ body {
     flex-direction: column;
 }
 
+.ns-dialog-archiviati-overlay {
+    z-index: 3600;
+}
+
+.ns-dialog-archiviati {
+    width: min(100%, 560px);
+}
+
+.ns-archiviati-testo {
+    margin: 0 0 12px;
+    text-align: center;
+    line-height: 1.4;
+}
+
+.ns-archiviati-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 260px;
+    overflow: auto;
+    margin-bottom: 12px;
+}
+
+.ns-archiviato-riga {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid #cfd8dc;
+    border-radius: 4px;
+    background: #fafafa;
+    text-align: left;
+}
+
+.ns-archiviato-nome {
+    font-weight: 700;
+    color: #263238;
+}
+
+.ns-archiviato-dettagli {
+    margin-top: 2px;
+    font-size: 12px;
+    color: #607d8b;
+}
+
+.ns-dialog-btn-riattiva {
+    background: #2e7d32;
+    color: #fff;
+    min-width: 110px;
+}
+
+.ns-dialog-btn-riattiva:hover { background: #1b5e20; }
+.ns-dialog-btn-riattiva:disabled { opacity: 0.6; cursor: wait; }
+
+.ns-archiviati-errore {
+    margin: 0 0 10px;
+    color: #c62828;
+    font-weight: 700;
+    text-align: center;
+}
+
 .ns-modal-nuovo-socio-header {
     display: flex;
     align-items: center;
@@ -1650,48 +1719,67 @@ body {
 }
 
 .ns-ripeti-tabella-wrap {
-    overflow-x: auto;
+    overflow: hidden;
+    max-width: 100%;
 }
 
 .ns-ripeti-tabella {
     width: 100%;
+    max-width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     background: #fff;
     font-size: 13px;
 }
 
+.ns-ripeti-col-data { width: 8.5%; }
+.ns-ripeti-col-ora { width: 6%; }
+.ns-ripeti-col-operatore { width: 17%; }
+.ns-ripeti-col-acc { width: 17%; }
+.ns-ripeti-col-mezzo { width: 17%; }
+.ns-ripeti-col-don { width: 6.5%; }
+.ns-ripeti-col-ric { width: 13%; }
+.ns-ripeti-col-data-ric { width: 8%; }
+.ns-ripeti-col-azioni { width: 7%; }
+
 .ns-ripeti-tabella th,
 .ns-ripeti-tabella td {
-    padding: 6px 8px;
+    padding: 4px 3px;
     text-align: left;
     border-bottom: 1px solid #e0e0e0;
     vertical-align: middle;
+    overflow: hidden;
+    max-width: 0;
 }
 
 .ns-ripeti-tabella th {
     background: #e8f5e9;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
     color: #1b5e20;
     text-transform: uppercase;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
 }
 
 .ns-ripeti-tabella .ns-input {
     width: 100%;
     min-width: 0;
+    max-width: none;
+    box-sizing: border-box;
+    font-size: 12px;
+    padding: 4px 4px;
 }
 
-.ns-ripeti-tabella .ns-ripeti-data {
-    min-width: 138px;
-}
-
-.ns-ripeti-tabella .ns-ripeti-ora {
-    min-width: 110px;
+.ns-ripeti-tabella .ns-ripeti-mezzo,
+.ns-ripeti-tabella .ns-ripeti-ricevuta {
+    min-width: 0;
+    width: 100%;
+    max-width: none;
 }
 
 .ns-ripeti-azioni-riga {
-    width: 88px;
+    width: auto;
     text-align: center;
     white-space: nowrap;
 }

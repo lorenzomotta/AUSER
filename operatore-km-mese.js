@@ -377,7 +377,8 @@ export async function avvisaSeLimiteKmOperatore({
     comuneDestinazione = '',
     comunePrelievo = '',
     mostraAvviso,
-    chiaveEl = null
+    chiaveEl = null,
+    serviziExtraStessoMese = 0
 } = {}) {
     const nome = String(operatore || '').trim();
     const data = String(dataPrelievo || '').trim();
@@ -410,8 +411,10 @@ export async function avvisaSeLimiteKmOperatore({
             comunePrelievo,
             tratte
         });
+    const extra = Math.max(0, Number(serviziExtraStessoMese) || 0);
+    const kmGiaInSeria = isNonRimborsabile({ richiedente }) ? 0 : kmCorrente * extra;
     const msg = messaggioLimiteKmOperatore({
-        totaleEsistente: esistente.totale,
+        totaleEsistente: esistente.totale + kmGiaInSeria,
         kmCorrente,
         kmMassimi
     });
@@ -449,7 +452,8 @@ export async function aggiornaHintKmOperatore({
     escludiId = '',
     richiedente = '',
     comuneDestinazione = '',
-    comunePrelievo = ''
+    comunePrelievo = '',
+    serviziExtraStessoMese = 0
 } = {}) {
     if (!el) return;
     const nome = String(operatore || '').trim();
@@ -495,6 +499,25 @@ export async function aggiornaHintKmOperatore({
         comunePrelievo,
         tratte
     });
+    const extra = Math.max(0, Number(serviziExtraStessoMese) || 0);
+    if (extra > 0 && !isNonRimborsabile({ richiedente })) {
+        const kmUno = stimaKmServizioCorrente({
+            tratta,
+            statoServizio,
+            kmReali,
+            kmMinimo,
+            comuneDestinazione,
+            comunePrelievo,
+            tratte
+        });
+        const aggiunta = kmUno * extra;
+        if (isEseguito({ stato_servizio: statoServizio })) {
+            riepilogo.eseguiti += aggiunta;
+        } else {
+            riepilogo.daEseguire += aggiunta;
+        }
+        riepilogo.totale = riepilogo.eseguiti + riepilogo.daEseguire;
+    }
     el.classList.remove('is-loading');
     el.textContent = testoRiepilogoKm(riepilogo);
     el.title = el.textContent;

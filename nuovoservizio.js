@@ -132,6 +132,7 @@ function formatEuroItaliano(valore) {
 
 function impostaPagamentoEuro(valore) {
     setValore('ns-pagamento', formatEuroItaliano(valore));
+    ripetiApi?.sincronizzaPagamentoDaForm?.();
 }
 
 function formattaCampoPagamento() {
@@ -143,6 +144,7 @@ function formattaCampoPagamento() {
         return;
     }
     campo.value = formatEuroItaliano(parseEuroItaliano(testo));
+    ripetiApi?.sincronizzaPagamentoDaForm?.();
 }
 
 function preparaCampoPagamentoPerModifica() {
@@ -1033,7 +1035,7 @@ function popolaSelectMezzi() {
         if (!id) return;
         const opt = document.createElement('option');
         opt.value = id;
-        opt.textContent = etichettaMezzo(m);
+        opt.textContent = etichettaMezzo(m, { conColore: false });
         select.appendChild(opt);
     });
 }
@@ -1109,6 +1111,7 @@ function aggiornaDettaglioDaMezzo() {
     setValore('ns-note-mezzo', automezzo?.note_mezzo || '');
     applicaStileScadenzaCampo('ns-scadenza-ztl', automezzo?.scadenza_ztl || '');
     applicaStileScadenzaCampo('ns-scadenza-assicurazione', automezzo?.scadenza_assicurazione || '');
+    applicaStileScadenzaCampo('ns-scadenza-revisione', automezzo?.scadenza_revisione || '');
     aggiornaStatoPulsanteNoteMezzo();
 }
 
@@ -1365,10 +1368,10 @@ async function toggleModificaNoteMezzo() {
     await salvaNoteMezzo();
 }
 
-/** Con «Ripeti su più date» operatore e mezzo si scelgono nella tabella della sezione 2. */
+/** Con «Ripeti su più date» operatore, accompagnatore e mezzo si scelgono nella tabella della sezione 2. */
 function impostaSezione5PerRipeti(attivo) {
     const bloccato = Boolean(attivo);
-    ['ns-operatore', 'ns-mezzo'].forEach((id) => {
+    ['ns-operatore', 'ns-accompagnatore', 'ns-mezzo'].forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
         el.disabled = bloccato;
@@ -1455,7 +1458,7 @@ function mostraAvviso(messaggio) {
     });
 }
 
-async function avvisaLimiteKmNuovoServizio(operatore, dataIso, chiaveEl, trattaOverride) {
+async function avvisaLimiteKmNuovoServizio(operatore, dataIso, chiaveEl, trattaOverride, serviziExtraStessoMese = 0) {
     return avvisaSeLimiteKmOperatore({
         getInvoke: () => invoke,
         isTauri,
@@ -1468,7 +1471,8 @@ async function avvisaLimiteKmNuovoServizio(operatore, dataIso, chiaveEl, trattaO
         comuneDestinazione: getValore('ns-comune-destinazione'),
         comunePrelievo: getValore('ns-comune-prelievo'),
         mostraAvviso,
-        chiaveEl: chiaveEl || document.getElementById('ns-operatore-km-hint')
+        chiaveEl: chiaveEl || document.getElementById('ns-operatore-km-hint'),
+        serviziExtraStessoMese
     });
 }
 
@@ -1875,9 +1879,9 @@ async function applicaTotaleTrattaFuoriAsti(payload) {
             attivaCampoDonazionePagamento();
         }
 
-        const motivazioneFuori = await chiediSiNo('La motivazione è TRASPORTO FUORI PROVINCIA?');
+        const motivazioneFuori = await chiediSiNo('La motivazione è TRASPORTO EXTRA CITTADINO?');
         if (motivazioneFuori) {
-            setValore('ns-motivazione', 'TRASPORTO FUORI PROVINCIA');
+            setValore('ns-motivazione', 'TRASPORTO EXTRA CITTADINO');
             document.getElementById('ns-motivazione')?.classList.remove('ns-campo-errore');
             document.getElementById('ns-motivazione-suggestions')?.replaceChildren();
         }
@@ -2069,13 +2073,39 @@ function dettagliMezzoPerNr(nr) {
     };
 }
 
-function notaPagamentoSerie({ isCapofila, totale, numeroRicevuta, idCapofila, dateIt }) {
-    const ric = numeroRicevuta ? ` ricevuta n. ${numeroRicevuta}` : ' ricevuta unica';
+function testoDonazioneNota(valore) {
+    const raw = String(valore || '').trim();
+    if (!raw) return '';
+    if (/€/.test(raw)) return raw;
+    return formatEuroItaliano(parseEuroItaliano(raw));
+}
+
+function rigaAltraDataSerie(occ) {
+    const data = dataIsoToItaliana(occ.dataIso) || occ.dataIso || '';
+    const pezzi = [];
+    const donazione = testoDonazioneNota(occ.pagamento);
+    if (donazione) pezzi.push(`donazione ${donazione}`);
+    const numero = String(occ.numeroRicevuta || '').trim();
+    const dataRic = dataIsoToItaliana(occ.dataRicevuta) || '';
+    if (numero && dataRic) pezzi.push(`ricevuta n. ${numero} del ${dataRic}`);
+    else if (numero) pezzi.push(`ricevuta n. ${numero}`);
+    else if (dataRic) pezzi.push(`ricevuta del ${dataRic}`);
+    if (!pezzi.length) return data;
+    return `${data}: ${pezzi.join(', ')}`;
+}
+
+function notaPagamentoSerie({ isCapofila, totale, idCapofila, occorrenze, indice }) {
+    const altre = (occorrenze || [])
+        .filter((_, i) => i !== indice)
+        .map(rigaAltraDataSerie)
+        .filter(Boolean)
+        .join('; ');
+    const elenco = altre ? ` Altre date: ${altre}.` : '';
     if (isCapofila) {
-        return `Serie di ${totale} servizi (${dateIt}). Importo e${ric} su questo servizio.`;
+        return `Serie di ${totale} servizi.${elenco}`.trim();
     }
     const rif = idCapofila ? `n. ${idCapofila}` : 'primo della serie';
-    return `Serie di ${totale} servizi. Pagamento e${ric} sul servizio ${rif}.`;
+    return `Serie di ${totale} servizi.${elenco} Pagamento sul servizio ${rif}.`;
 }
 
 function costruisciPayloadServizio(dati) {
@@ -2130,25 +2160,34 @@ function datiPerOccorrenza(datiBase, occ, extraSerie) {
         ? notaPagamentoSerie({
             isCapofila: extraSerie.isCapofila,
             totale: extraSerie.totale,
-            numeroRicevuta: extraSerie.numeroRicevuta,
             idCapofila: extraSerie.idCapofila,
-            dateIt: extraSerie.dateIt
+            occorrenze: extraSerie.occorrenze,
+            indice: extraSerie.indice
         })
         : '';
-    const noteFine = [datiBase.note_fine_servizio, notaSerie].filter(Boolean).join('\n');
     const notePrelievo = [datiBase.note_prelievo, notaSerie].filter(Boolean).join('\n');
+    const donazioneRiga = extraSerie
+        ? testoDonazioneNota(occ.pagamento)
+        : datiBase.pagamento;
     return {
         ...datiBase,
         data_prelievo: dataIsoToItaliana(occ.dataIso),
         ora_inizio: occ.ora,
         ora_arrivo: dataIsoToItaliana(destIso),
         operatore: occ.operatore,
+        operatore_2: occ.accompagnatore || '',
         mezzo: occ.mezzo,
         dotazioni,
         note_mezzo: noteMezzo,
-        pagamento: extraSerie && !extraSerie.isCapofila ? '' : datiBase.pagamento,
+        pagamento: donazioneRiga,
+        data_ricevuta: extraSerie
+            ? dataIsoToItaliana(occ.dataRicevuta || '')
+            : datiBase.data_ricevuta,
+        numero_ricevuta: extraSerie
+            ? (occ.numeroRicevuta || '')
+            : datiBase.numero_ricevuta,
         note_prelievo: notePrelievo,
-        note_fine_servizio: noteFine
+        note_fine_servizio: datiBase.note_fine_servizio || ''
     };
 }
 
@@ -2232,11 +2271,9 @@ async function salvaNuovoServizio() {
             return;
         }
 
-        const dateIt = occorrenze.map((o) => dataIsoToItaliana(o.dataIso) || o.dataIso).join(', ');
         const extraBase = {
             totale: occorrenze.length,
-            numeroRicevuta: dati.numero_ricevuta || '',
-            dateIt,
+            occorrenze,
             idCapofila: null
         };
 
@@ -2246,6 +2283,7 @@ async function salvaNuovoServizio() {
                 const datiOcc = datiPerOccorrenza(dati, occorrenze[i], {
                     ...extraBase,
                     isCapofila,
+                    indice: i,
                     idCapofila: idsCreati[0] || null
                 });
                 const nuovoId = await invoke('create_servizio', {
@@ -2267,11 +2305,9 @@ async function salvaNuovoServizio() {
         }
 
         const elencoId = idsCreati.join(', ');
-        const ric = dati.numero_ricevuta
-            ? `\nRicevuta n. ${dati.numero_ricevuta} (importo sul servizio n. ${idsCreati[0]}).`
-            : `\nL'importo è stato salvato solo sul servizio n. ${idsCreati[0]}.`;
         await mostraAvviso(
-            `Creati ${idsCreati.length} servizi (n. ${elencoId}).${ric}`
+            `Creati ${idsCreati.length} servizi (n. ${elencoId}).\n` +
+            'Ogni data ha la propria donazione e la propria ricevuta.'
         );
         await chiudiPagina();
     } catch (error) {
@@ -2388,6 +2424,7 @@ async function caricaDatiIniziali() {
                 note_mezzo: 'Controllare livello olio prima dell\'uscita.',
                 scadenza_ztl: '',
                 scadenza_assicurazione: '',
+                scadenza_revisione: '',
                 scadenza_bollo: '',
                 in_servizio: 'true'
             }
@@ -2466,8 +2503,8 @@ function setupEventListeners() {
         onConteggioCambio: aggiornaTestoPulsanteSalva,
         getInvoke: () => invoke,
         isTauri,
-        onCambioOperatoreRiga: (operatore, dataIso, hintEl) => {
-            avvisaLimiteKmNuovoServizio(operatore, dataIso, hintEl);
+        onCambioOperatoreRiga: (operatore, dataIso, hintEl, serviziExtra) => {
+            avvisaLimiteKmNuovoServizio(operatore, dataIso, hintEl, undefined, serviziExtra);
         },
         getTrattaCorrente: () => leggiTrattaDalDom('ns-tratta-fuori-asti'),
         getStatoServizio: () => getValore('ns-stato-servizio'),

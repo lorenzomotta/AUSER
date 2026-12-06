@@ -1,6 +1,13 @@
 // Anagrafica Socio — logica maschera
 import { ANAGRAFICA_SCHERMO_INTERO } from './anagrafica-finestra.js';
 import { isAdmin } from './auth-session.js';
+import {
+    chiaveCognome,
+    estraiCognome,
+    cercaSociArchiviatiPerCognome,
+    riattivaSocioArchiviato,
+    testoDettaglioSocioArchiviato
+} from './socio-archiviati-cognome.js';
 
 let invoke, appWindow;
 
@@ -20,6 +27,9 @@ let allTipologieSocio = [];
 let allComuniResidenza = [];
 let isNuovoSocioMode = false;
 let isRicercaMode = false;
+/** Cognome già controllato tra gli archiviati (evita di riaprire il modale). */
+let cognomeArchiviatiGiaVisto = '';
+let controlloArchiviatiInCorso = null;
 
 const RICERCA_FILTRO_STORAGE_KEY = 'auser-ricerca-filtro-criteri';
 
@@ -1407,7 +1417,11 @@ async function loadNuovoSocio() {
         if (sectionTess) sectionTess.style.display = 'block';
 
         setAnagraficaEditMode(true);
-        document.getElementById('field-nominativo')?.focus();
+        const campoNominativo = document.getElementById('field-nominativo');
+        if (campoNominativo) {
+            campoNominativo.placeholder = 'COGNOME NOME';
+            campoNominativo.focus();
+        }
     } catch (error) {
         console.error('Errore preparazione nuovo socio:', error);
         if (loading) loading.textContent = `Errore: ${error}`;
@@ -1827,8 +1841,124 @@ async function loadRicercaMode() {
     focusEl?.focus();
 }
 
+function escapeHtmlAnag(testo) {
+    return String(testo ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function modaleArchiviatiAperto() {
+    const overlay = document.getElementById('anag-dialog-archiviati');
+    return Boolean(overlay && !overlay.hidden);
+}
+
+function chiudiModaleArchiviati(memorizzaCognome) {
+    const overlay = document.getElementById('anag-dialog-archiviati');
+    if (overlay) {
+        overlay.hidden = true;
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+    if (memorizzaCognome) {
+        cognomeArchiviatiGiaVisto = chiaveCognome(document.getElementById('field-nominativo')?.value || '');
+    }
+}
+
+function mostraModaleArchiviati(soci) {
+    const overlay = document.getElementById('anag-dialog-archiviati');
+    const testo = document.getElementById('anag-dialog-archiviati-testo');
+    const lista = document.getElementById('anag-dialog-archiviati-lista');
+    const errore = document.getElementById('anag-dialog-archiviati-errore');
+    if (!overlay || !lista) return;
+
+    if (errore) {
+        errore.hidden = true;
+        errore.textContent = '';
+    }
+    const cognome = estraiCognome(document.getElementById('field-nominativo')?.value || '').toUpperCase();
+    if (testo) {
+        testo.textContent = soci.length === 1
+            ? `Con il cognome ${cognome} c'è già un socio archiviato. Puoi togliere la spunta Archiviato e usare la sua scheda, senza ricopiare i dati.`
+            : `Con il cognome ${cognome} ci sono già ${soci.length} soci archiviati. Puoi togliere la spunta Archiviato a uno di loro e usare la sua scheda, senza ricopiare i dati.`;
+    }
+
+    lista.innerHTML = soci.map((socio) => {
+        const nome = escapeHtmlAnag(socio.nominativo || 'Senza nome');
+        const dettagli = escapeHtmlAnag(testoDettaglioSocioArchiviato(socio));
+        const id = escapeHtmlAnag(socio.idsocio || '');
+        return `
+            <div class="anag-archiviato-riga">
+                <div>
+                    <div class="anag-archiviato-nome">${nome}</div>
+                    ${dettagli ? `<div class="anag-archiviato-dettagli">${dettagli}</div>` : ''}
+                </div>
+                <button type="button" class="anag-dialog-btn anag-dialog-btn-riattiva" data-idsocio="${id}">RIATTIVA</button>
+            </div>`;
+    }).join('');
+
+    overlay.hidden = false;
+    overlay.setAttribute('aria-hidden', 'false');
+}
+
+async function riattivaDaModaleArchiviati(idsocio, bottone) {
+    const errore = document.getElementById('anag-dialog-archiviati-errore');
+    if (!invoke || !idsocio) return;
+    if (bottone) {
+        bottone.disabled = true;
+        bottone.textContent = '...';
+    }
+    try {
+        await initSupabase();
+        const aggiornata = await riattivaSocioArchiviato(invoke, idsocio);
+        if (isTauri()) {
+            try {
+                const { emit } = await import('@tauri-apps/api/event');
+                await emit('socio-anagrafica-saved', aggiornata);
+            } catch (err) {
+                console.warn('Notifica riattivazione socio:', err);
+            }
+        }
+        window.location.href = `ANAGRAFICASOCI.html?idsocio=${encodeURIComponent(aggiornata.idsocio)}`;
+    } catch (error) {
+        console.error('Riattivazione socio archiviato:', error);
+        if (errore) {
+            errore.textContent = `Non sono riuscito a riattivare: ${error?.message || error}`;
+            errore.hidden = false;
+        }
+        if (bottone) {
+            bottone.disabled = false;
+            bottone.textContent = 'RIATTIVA';
+        }
+    }
+}
+
+async function controllaCognomeTraArchiviati() {
+    if (!isNuovoSocioMode || isRicercaMode || !invoke) return;
+    if (modaleArchiviatiAperto()) return;
+
+    const nominativo = document.getElementById('field-nominativo')?.value || '';
+    const chiave = chiaveCognome(nominativo);
+    if (chiave.length < 2 || chiave === cognomeArchiviatiGiaVisto) return;
+
+    try {
+        await initSupabase();
+        const trovati = await cercaSociArchiviatiPerCognome(invoke, nominativo);
+        if (chiaveCognome(document.getElementById('field-nominativo')?.value || '') !== chiave) return;
+        cognomeArchiviatiGiaVisto = chiave;
+        if (!trovati.length || !isNuovoSocioMode) return;
+        mostraModaleArchiviati(trovati);
+    } catch (error) {
+        console.warn('Controllo soci archiviati:', error);
+    }
+}
+
 async function saveAnagrafica() {
     if (!isAnagraficaEditMode) return;
+    if (controlloArchiviatiInCorso) {
+        try { await controlloArchiviatiInCorso; } catch (_) { /* il controllo non blocca il salvataggio */ }
+    }
+    if (modaleArchiviatiAperto()) return;
 
     const nominativo = document.getElementById('field-nominativo').value.trim();
     if (!nominativo) {
@@ -2241,6 +2371,27 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     document.getElementById('btn-modifica-anagrafica')?.addEventListener('click', enableAnagraficaEdit);
     document.getElementById('btn-salva-anagrafica')?.addEventListener('click', saveAnagrafica);
+    document.getElementById('field-nominativo')?.addEventListener('blur', () => {
+        controlloArchiviatiInCorso = controllaCognomeTraArchiviati().finally(() => {
+            controlloArchiviatiInCorso = null;
+        });
+    });
+    document.getElementById('anag-dialog-archiviati-continua')?.addEventListener('click', () => {
+        chiudiModaleArchiviati(true);
+        document.getElementById('field-codicefiscale')?.focus();
+    });
+    document.getElementById('anag-dialog-archiviati-lista')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-idsocio]');
+        if (!btn) return;
+        riattivaDaModaleArchiviati(btn.getAttribute('data-idsocio'), btn);
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modaleArchiviatiAperto()) {
+            e.preventDefault();
+            e.stopPropagation();
+            chiudiModaleArchiviati(true);
+        }
+    });
     document.getElementById('btn-annulla-anagrafica')?.addEventListener('click', cancelAnagraficaEdit);
     document.getElementById('btn-elimina-socio')?.addEventListener('click', (e) => {
         e.preventDefault();

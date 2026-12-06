@@ -39,6 +39,12 @@ let advancedFilterCriteria = null;
 const RICERCA_FILTRO_STORAGE_KEY = 'auser-ricerca-filtro-criteri';
 /** Set di IdSocio che hanno almeno un servizio collegato */
 let idsocioConServizi = new Set();
+/** IdSocio con almeno un servizio nell'anno corrente (data di prelievo). */
+let idsocioConServiziAnno = new Set();
+const annoFiltroServizi = new Date().getFullYear();
+/** @type {null|'senza'|'almeno'} */
+let filtroServiziAnno = null;
+let serviziAnnoPronti = false;
 
 // Converte un valore campo (stringa, booleano o numero) in testo
 function normalizeFieldValue(value) {
@@ -151,7 +157,7 @@ async function openRicercaAvanzata() {
             url,
             title,
             width: 1100,
-            height: 480,
+            height: 640,
             resizable: true,
             maximized: false,
             decorations: true,
@@ -471,6 +477,74 @@ async function loadIdsocioConServizi() {
     }
 }
 
+async function loadIdsocioConServiziAnno() {
+    idsocioConServiziAnno = new Set();
+    serviziAnnoPronti = false;
+    updateFiltriServiziUI();
+    if (!isTauri() || !invoke) {
+        serviziAnnoPronti = true;
+        updateFiltriServiziUI();
+        return;
+    }
+
+    try {
+        try {
+            await invoke('init_supabase_from_config');
+        } catch (initErr) {
+            console.warn('Init Supabase (servizi anno):', initErr);
+        }
+        const list = await invoke('get_idsocio_con_servizi_anno', { anno: annoFiltroServizi });
+        if (Array.isArray(list)) {
+            list.forEach((id) => {
+                const trimmed = String(id || '').trim();
+                if (trimmed) idsocioConServiziAnno.add(trimmed);
+            });
+        }
+        serviziAnnoPronti = true;
+        console.log(`✓ IdSocio con servizi nel ${annoFiltroServizi}: ${idsocioConServiziAnno.size}`);
+    } catch (error) {
+        console.error('Errore caricamento servizi anno corrente:', error);
+        serviziAnnoPronti = false;
+    }
+    updateFiltriServiziUI();
+}
+
+function socioHaServizioAnnoCorrente(idsocio) {
+    const id = String(idsocio || '').trim();
+    if (!id) return false;
+    return idsocioConServiziAnno.has(id);
+}
+
+function updateFiltriServiziUI() {
+    const btnSenza = document.getElementById('btn-senza-servizi');
+    const btnAlmeno = document.getElementById('btn-almeno-un-servizio');
+    const pronto = serviziAnnoPronti || !isTauri();
+    [btnSenza, btnAlmeno].forEach((btn) => {
+        if (!btn) return;
+        btn.disabled = !pronto;
+    });
+    if (btnSenza) {
+        btnSenza.classList.toggle('active', filtroServiziAnno === 'senza');
+        btnSenza.title = pronto
+            ? `Mostra i soci senza alcun servizio nel ${annoFiltroServizi}`
+            : 'Lettura dei servizi non disponibile';
+    }
+    if (btnAlmeno) {
+        btnAlmeno.classList.toggle('active', filtroServiziAnno === 'almeno');
+        btnAlmeno.title = pronto
+            ? `Mostra i soci con almeno un servizio nel ${annoFiltroServizi}`
+            : 'Lettura dei servizi non disponibile';
+    }
+}
+
+function impostaFiltroServiziAnno(tipo) {
+    if (!serviziAnnoPronti && isTauri()) return;
+    filtroServiziAnno = filtroServiziAnno === tipo ? null : tipo;
+    updateFiltriServiziUI();
+    currentPage = 1;
+    renderSociView();
+}
+
 // Carica tutti i tesserati e popola la lista
 async function loadAllTesserati() {
     console.log('=== loadAllTesserati chiamato ===');
@@ -703,6 +777,11 @@ function getElencoFiltriDescrizione() {
     if (filterScaduteOnly && !showArchiviatiOnly) {
         parts.push('solo tessere scadute');
     }
+    if (filtroServiziAnno === 'senza') {
+        parts.push(`senza servizi nel ${annoFiltroServizi}`);
+    } else if (filtroServiziAnno === 'almeno') {
+        parts.push(`almeno un servizio nel ${annoFiltroServizi}`);
+    }
     if (hasAdvancedFilter()) {
         parts.push('ricerca avanzata attiva');
     }
@@ -722,6 +801,12 @@ function getDisplayedTesserati() {
 
     if (hasAdvancedFilter()) {
         list = list.filter(t => matchesAdvancedFilter(t, advancedFilterCriteria));
+    }
+
+    if (filtroServiziAnno === 'senza') {
+        list = list.filter(t => !socioHaServizioAnnoCorrente(t.idsocio));
+    } else if (filtroServiziAnno === 'almeno') {
+        list = list.filter(t => socioHaServizioAnnoCorrente(t.idsocio));
     }
 
     const searchTerm = getSearchTerm();
@@ -772,6 +857,14 @@ function renderSociView() {
             emptyMsg = `Nessun socio con tessera scaduta trovato per: "${escapeHtml(searchTerm)}"`;
         } else if (filterScaduteOnly) {
             emptyMsg = 'Nessun socio con tessera scaduta';
+        } else if (filtroServiziAnno === 'senza' && searchTerm) {
+            emptyMsg = `Nessun socio senza servizi nel ${annoFiltroServizi} per: "${escapeHtml(searchTerm)}"`;
+        } else if (filtroServiziAnno === 'senza') {
+            emptyMsg = `Nessun socio senza servizi nel ${annoFiltroServizi}`;
+        } else if (filtroServiziAnno === 'almeno' && searchTerm) {
+            emptyMsg = `Nessun socio con servizi nel ${annoFiltroServizi} per: "${escapeHtml(searchTerm)}"`;
+        } else if (filtroServiziAnno === 'almeno') {
+            emptyMsg = `Nessun socio con almeno un servizio nel ${annoFiltroServizi}`;
         } else if (searchTerm) {
             emptyMsg = `Nessun socio trovato per: "${escapeHtml(searchTerm)}"`;
         }
@@ -961,7 +1054,11 @@ function updateSociCount(count, searchTerm = '', scaduteFilter = false, archivia
             countElement.textContent = `(${count} archiviati)`;
         } else if (scaduteFilter && !searchTerm) {
             countElement.textContent = `(${count} scadute)`;
-        } else if (searchTerm || scaduteFilter || archiviatiView) {
+        } else if (filtroServiziAnno === 'senza' && !searchTerm) {
+            countElement.textContent = `(${count} senza servizi ${annoFiltroServizi})`;
+        } else if (filtroServiziAnno === 'almeno' && !searchTerm) {
+            countElement.textContent = `(${count} con servizi ${annoFiltroServizi})`;
+        } else if (searchTerm || scaduteFilter || archiviatiView || filtroServiziAnno) {
             countElement.textContent = `(${count} trovati)`;
         } else {
             countElement.textContent = `(${count})`;
@@ -1121,6 +1218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Prima gli IdSocio con servizi, poi la lista soci (per abilitare/disabilitare SERVIZI)
     await loadIdsocioConServizi();
+    await loadIdsocioConServiziAnno();
     await loadAllTesserati();
     
     // Event listener per mostrare/nascondere la ricerca
@@ -1146,6 +1244,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     document.getElementById('btn-nuovo-socio')?.addEventListener('click', openNuovoSocioAnagrafica);
+    document.getElementById('btn-senza-servizi')?.addEventListener('click', () => impostaFiltroServiziAnno('senza'));
+    document.getElementById('btn-almeno-un-servizio')?.addEventListener('click', () => impostaFiltroServiziAnno('almeno'));
     document.getElementById('btn-ricerca-avanzata')?.addEventListener('click', openRicercaAvanzata);
     document.getElementById('btn-rimuovi-filtro')?.addEventListener('click', clearAdvancedFilter);
 

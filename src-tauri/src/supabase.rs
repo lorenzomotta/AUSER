@@ -228,6 +228,9 @@ impl SupabaseClient {
         columns: Option<&str>,
         order: Option<&str>,
     ) -> Result<Vec<Value>, String> {
+        if crate::demo::is_active() {
+            return crate::demo::select(table_type, filter, columns, order);
+        }
         const PAGE_SIZE: usize = 1000;
         const MAX_PAGES: usize = 100;
 
@@ -450,6 +453,11 @@ impl SupabaseClient {
         if body.is_empty() {
             return Ok(());
         }
+        if crate::demo::is_active() {
+            let filtro = format!("user_id=eq.{}", user_id);
+            crate::demo::patch("user_permissions", &filtro, body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.user_permissions;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}?user_id=eq.{}", base, table_name, user_id);
@@ -496,6 +504,11 @@ impl SupabaseClient {
 
     /// Elimina una riga in user_permissions
     pub async fn delete_user_permissions(&self, user_id: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("user_id=eq.{}", user_id);
+            crate::demo::delete("user_permissions", &filtro)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.user_permissions;
         let base = self.config.url.trim_end_matches('/');
         let url = format!(
@@ -530,6 +543,12 @@ impl SupabaseClient {
 
     /// Inserisce una riga in user_permissions
     pub async fn insert_user_permissions(&self, body: &Value) -> Result<(), String> {
+        if crate::demo::is_active() {
+            if let Some(map) = body.as_object() {
+                crate::demo::insert("user_permissions", map)?;
+            }
+            return Ok(());
+        }
         let table_name = &self.config.tables.user_permissions;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -566,6 +585,13 @@ impl SupabaseClient {
         user_id: &str,
         body: &Value,
     ) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("user_id=eq.{}", user_id);
+            if let Some(map) = body.as_object() {
+                crate::demo::upsert("user_permissions", &filtro, map)?;
+            }
+            return Ok(());
+        }
         match self.insert_user_permissions(body).await {
             Ok(()) => Ok(()),
             Err(e) if e.contains("409") || e.contains("23505") || e.contains("duplicate") => {
@@ -832,6 +858,11 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", id);
+            crate::demo::patch("impostazioni", &filtro, body)?;
+            return Ok(());
+        }
         let id = id.trim();
         if id.is_empty() {
             return Err("Id impostazione mancante".to_string());
@@ -886,6 +917,12 @@ impl SupabaseClient {
 
     /// Inserisce una nuova dotazione nella tabella DotazioniMezzi_supa
     pub async fn insert_dotazione_mezzo(&self, dotazione: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let mut map = serde_json::Map::new();
+            map.insert("Dotazione".into(), serde_json::Value::String(dotazione.to_string()));
+            crate::demo::insert("dotazioni_mezzi", &map)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.dotazioni_mezzi;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -951,6 +988,10 @@ impl SupabaseClient {
         &self,
         body: &serde_json::Map<String, Value>,
     ) -> Result<(), String> {
+        if crate::demo::is_active() {
+            crate::demo::insert("mansioni", body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.mansioni;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -965,6 +1006,12 @@ impl SupabaseClient {
 
     /// Inserisce una nuova tipologia in TipoSocio_supa
     pub async fn insert_tipologia_socio(&self, tipologia: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let mut map = serde_json::Map::new();
+            map.insert("TipologiaSocio".into(), serde_json::Value::String(tipologia.to_string()));
+            crate::demo::insert("tipologia_socio", &map)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.tipo_socio;
         let template_rows = self.fetch_tipologie_socio(None).await.unwrap_or_default();
         let column_key = template_rows
@@ -993,6 +1040,12 @@ impl SupabaseClient {
         column_key: &str,
         value: &str,
     ) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let mut map = serde_json::Map::new();
+            map.insert(column_key.to_string(), serde_json::Value::String(value.to_string()));
+            crate::demo::insert(table_type, &map)?;
+            return Ok(());
+        }
         let table_name = self
             .config
             .tables
@@ -1023,6 +1076,11 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", id);
+            crate::demo::patch(table_type, &filtro, body)?;
+            return Ok(());
+        }
         let id = id.trim();
         if id.is_empty() {
             return Err("Id riga lookup mancante".to_string());
@@ -1078,6 +1136,11 @@ impl SupabaseClient {
 
     /// Elimina una riga lookup per id
     pub async fn delete_lookup_by_id(&self, table_type: &str, id: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", id);
+            crate::demo::delete(table_type, &filtro)?;
+            return Ok(());
+        }
         let id = id.trim();
         if id.is_empty() {
             return Err("Id riga lookup mancante".to_string());
@@ -1186,6 +1249,16 @@ impl SupabaseClient {
         limit: usize,
         colonne: &str,
     ) -> Result<Vec<Value>, String> {
+        if crate::demo::is_active() {
+            let cols = if colonne.trim().is_empty() { None } else { Some(colonne) };
+            return crate::demo::select_limit(
+                "servizi",
+                Some(filter),
+                Some(order),
+                limit.clamp(1, 300),
+                cols,
+            );
+        }
         let table_name = self
             .config
             .tables
@@ -1229,6 +1302,17 @@ impl SupabaseClient {
         offset: usize,
         limit: usize,
     ) -> Result<(Vec<Value>, u64), String> {
+        if crate::demo::is_active() {
+            let cols = if colonne.trim().is_empty() { None } else { Some(colonne) };
+            return crate::demo::select_page(
+                "servizi",
+                filtri,
+                order,
+                offset,
+                limit.clamp(1, 300),
+                cols,
+            );
+        }
         let table_name = self
             .config
             .tables
@@ -1306,6 +1390,20 @@ impl SupabaseClient {
         order: &str,
         limit: usize,
     ) -> Result<Vec<Value>, String> {
+        if crate::demo::is_active() {
+            let pulito = valore.trim().replace('*', "").replace('%', "");
+            if pulito.is_empty() {
+                return Ok(Vec::new());
+            }
+            let filter = format!("{}=ilike.*{}*", colonna, pulito);
+            return crate::demo::select_limit(
+                "servizi",
+                Some(&filter),
+                Some(order),
+                limit.clamp(1, 200),
+                None,
+            );
+        }
         let table_name = self
             .config
             .tables
@@ -1505,6 +1603,10 @@ impl SupabaseClient {
         if body.is_empty() {
             return Err("Nessun dato da salvare".to_string());
         }
+        if crate::demo::is_active() {
+            crate::demo::insert("rifornimenti", body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.rifornimenti;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -1534,6 +1636,11 @@ impl SupabaseClient {
 
     /// Elimina un rifornimento per id.
     pub async fn delete_rifornimento(&self, id: i64) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", id);
+            crate::demo::delete("rifornimenti", &filtro)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.rifornimenti;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}?id=eq.{}", base, table_name, id);
@@ -1586,6 +1693,17 @@ impl SupabaseClient {
 
     /// Massimo idservizio in tabella (0 se vuota o colonna non trovata)
     pub async fn fetch_max_servizio_id(&self) -> Result<u32, String> {
+        if crate::demo::is_active() {
+            let rows = crate::demo::select("servizi", None, Some("idservizio"), None)?;
+            let mut max_id: u32 = 0;
+            for row in rows {
+                if let Some(v) = row.get("idservizio").or_else(|| row.get("IdServizio")) {
+                    let n = v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0) as u32;
+                    if n > max_id { max_id = n; }
+                }
+            }
+            return Ok(max_id);
+        }
         let table_name = &self.config.tables.servizi;
         let base = self.config.url.trim_end_matches('/');
 
@@ -1640,6 +1758,11 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            let filtro = format!("idservizio=eq.{}", id_servizio);
+            crate::demo::patch("servizi", &filtro, body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.servizi;
         let base = self.config.url.trim_end_matches('/');
         let url = format!(
@@ -1694,6 +1817,43 @@ impl SupabaseClient {
         Err(format!("Errore Supabase PATCH HTTP {}: {}", status, err_body))
     }
 
+    /// Controlla se una colonna esiste su Servizi.
+    /// Ok(true) = esiste, Ok(false) = non esiste, Err = problema di rete o altro.
+    pub async fn colonna_servizi_esiste(&self, colonna: &str) -> Result<bool, String> {
+        if crate::demo::is_active() {
+            return Ok(true);
+        }
+        let table_name = &self.config.tables.servizi;
+        let base = self.config.url.trim_end_matches('/');
+        let url = format!(
+            "{}/rest/v1/{}?select={}&limit=1",
+            base, table_name, colonna
+        );
+        let request = self.http.get(&url).header("Accept", "application/json");
+        let response = self
+            .apply_auth_headers(request)
+            .send()
+            .await
+            .map_err(|e| format!("Errore connessione Supabase: {}", e))?;
+        if response.status().is_success() {
+            return Ok(true);
+        }
+        let status = response.status();
+        let err_body = response.text().await.unwrap_or_default();
+        let basso = err_body.to_lowercase();
+        if status.as_u16() == 400
+            && (basso.contains("does not exist")
+                || basso.contains("could not find")
+                || basso.contains("42703"))
+        {
+            return Ok(false);
+        }
+        Err(format!(
+            "Errore Supabase HTTP {}: {}",
+            status, err_body
+        ))
+    }
+
     /// Aggiorna tutti i servizi che rispettano un filtro PostgREST (es. Oper=eq.NOME)
     pub async fn patch_servizi_filtro(
         &self,
@@ -1704,6 +1864,10 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            crate::demo::patch("servizi", filtro, body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.servizi;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}?{}", base, table_name, filtro);
@@ -1744,6 +1908,9 @@ impl SupabaseClient {
             return Err("Nessun campo da inserire per il nuovo servizio".to_string());
         }
 
+        if crate::demo::is_active() {
+            return crate::demo::insert("servizi", body);
+        }
         let table_name = &self.config.tables.servizi;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -1784,6 +1951,11 @@ impl SupabaseClient {
 
     /// Elimina un servizio per idservizio (DELETE PostgREST)
     pub async fn delete_servizio(&self, id_servizio: u32) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("idservizio=eq.{}", id_servizio);
+            crate::demo::delete("servizi", &filtro)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.servizi;
         let base = self.config.url.trim_end_matches('/');
 
@@ -2086,6 +2258,13 @@ impl SupabaseClient {
         body: &serde_json::Map<String, Value>,
         row_id: Option<&str>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            if let Some(id) = row_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let filtro = format!("id=eq.{}", id);
+                return crate::demo::upsert("appunti", &filtro, body);
+            }
+            return crate::demo::insert("appunti", body);
+        }
         let table_name = &self.config.tables.appunti;
         let base = self.config.url.trim_end_matches('/');
 
@@ -2143,6 +2322,11 @@ impl SupabaseClient {
 
     /// Elimina un appunto solo se appartiene a user_id (destinatari in CASCADE).
     pub async fn delete_appunto(&self, row_id: &str, user_id: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", row_id);
+            crate::demo::delete("appunti", &filtro)?;
+            return Ok(());
+        }
         let id = row_id.trim();
         let uid = user_id.trim();
         if id.is_empty() || uid.is_empty() {
@@ -2223,6 +2407,9 @@ impl SupabaseClient {
         &self,
         body: &serde_json::Map<String, Value>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            return crate::demo::insert("appunti_risposte", body);
+        }
         let table_name = &self.config.tables.appunti_risposte;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -2261,6 +2448,11 @@ impl SupabaseClient {
         risposta_id: &str,
         user_id: &str,
     ) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", risposta_id);
+            crate::demo::delete("appunti_risposte", &filtro)?;
+            return Ok(());
+        }
         let rid = risposta_id.trim();
         let uid = user_id.trim();
         if rid.is_empty() || uid.is_empty() {
@@ -2365,6 +2557,13 @@ impl SupabaseClient {
         body: &serde_json::Map<String, Value>,
         row_id: Option<&str>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            if let Some(rid) = row_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let filtro = format!("id=eq.{}", rid);
+                return crate::demo::upsert("telefoni", &filtro, body);
+            }
+            return crate::demo::insert("telefoni", body);
+        }
         self.upsert_named_table("telefoni", body, row_id).await
     }
 
@@ -2374,6 +2573,13 @@ impl SupabaseClient {
         body: &serde_json::Map<String, Value>,
         row_id: Option<&str>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            if let Some(rid) = row_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let filtro = format!("id=eq.{}", rid);
+                return crate::demo::upsert("email", &filtro, body);
+            }
+            return crate::demo::insert("email", body);
+        }
         self.upsert_named_table("email", body, row_id).await
     }
 
@@ -2451,6 +2657,16 @@ impl SupabaseClient {
         idsocio: &str,
         telefono: &str,
     ) -> Result<(), String> {
+        if crate::demo::is_active() {
+            if let Some(rid) = row_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let filtro = format!("id=eq.{}", rid);
+                crate::demo::delete("telefoni", &filtro)?;
+            } else {
+                let filtro = format!("IdSocio=eq.{}&Telefono=eq.{}", idsocio, telefono);
+                crate::demo::delete("telefoni", &filtro)?;
+            }
+            return Ok(());
+        }
         self.delete_named_contato("telefoni", row_id, idsocio, "Telefono", telefono)
             .await
     }
@@ -2462,6 +2678,16 @@ impl SupabaseClient {
         idsocio: &str,
         email: &str,
     ) -> Result<(), String> {
+        if crate::demo::is_active() {
+            if let Some(rid) = row_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let filtro = format!("id=eq.{}", rid);
+                crate::demo::delete("email", &filtro)?;
+            } else {
+                let filtro = format!("IdSocio=eq.{}&Email=eq.{}", idsocio, email);
+                crate::demo::delete("email", &filtro)?;
+            }
+            return Ok(());
+        }
         self.delete_named_contato("email", row_id, idsocio, "Email", email)
             .await
     }
@@ -2615,6 +2841,11 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            let filtro = format!("IdSocio=eq.{}", idsocio);
+            crate::demo::patch("tesserati", &filtro, body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.tesserati;
         let base = self.config.url.trim_end_matches('/');
         let url = format!(
@@ -2654,6 +2885,9 @@ impl SupabaseClient {
         &self,
         body: &serde_json::Map<String, Value>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            return crate::demo::insert("tesserati", body);
+        }
         let table_name = &self.config.tables.tesserati;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -2702,6 +2936,11 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            let filtro = format!("IdAutomezzo=eq.{}", id_automezzo);
+            crate::demo::patch("automezzi", &filtro, body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.automezzi;
         let base = self.config.url.trim_end_matches('/');
         let mut last_error: Option<String> = None;
@@ -2754,6 +2993,11 @@ impl SupabaseClient {
             return Ok(());
         }
 
+        if crate::demo::is_active() {
+            let filtro = format!("IdTratta=eq.{}", id_tratta);
+            crate::demo::patch("tratte", &filtro, body)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.tratte;
         let base = self.config.url.trim_end_matches('/');
         let mut last_error: Option<String> = None;
@@ -2798,6 +3042,11 @@ impl SupabaseClient {
 
     /// Elimina un automezzo per IdAutomezzo (DELETE PostgREST)
     pub async fn delete_automezzo(&self, id_automezzo: u32) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("IdAutomezzo=eq.{}", id_automezzo);
+            crate::demo::delete("automezzi", &filtro)?;
+            return Ok(());
+        }
         let table_name = &self.config.tables.automezzi;
         let base = self.config.url.trim_end_matches('/');
         let mut last_error: Option<String> = None;
@@ -2842,6 +3091,9 @@ impl SupabaseClient {
         &self,
         body: &serde_json::Map<String, Value>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            return crate::demo::insert("automezzi", body);
+        }
         let table_name = &self.config.tables.automezzi;
         let base = self.config.url.trim_end_matches('/');
         let url = format!("{}/rest/v1/{}", base, table_name);
@@ -2894,6 +3146,9 @@ impl SupabaseClient {
         &self,
         body: &serde_json::Map<String, Value>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            return crate::demo::insert("manutenzioni", body);
+        }
         if body.is_empty() {
             return Err("Nessun campo da inserire per la manutenzione".to_string());
         }
@@ -2940,6 +3195,16 @@ impl SupabaseClient {
         if body.is_empty() {
             return Ok(());
         }
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", id_manutenzione);
+            crate::demo::patch("manutenzioni", &filtro, body)?;
+            let _ = crate::demo::patch(
+                "manutenzioni",
+                &format!("IdManutenzione=eq.{}", id_manutenzione),
+                body,
+            );
+            return Ok(());
+        }
         let table_name = &self.config.tables.manutenzioni;
         let base = self.config.url.trim_end_matches('/');
         let url = format!(
@@ -2983,6 +3248,13 @@ impl SupabaseClient {
         body: &serde_json::Map<String, Value>,
         row_id: Option<&str>,
     ) -> Result<Value, String> {
+        if crate::demo::is_active() {
+            if let Some(id) = row_id.map(str::trim).filter(|s| !s.is_empty()) {
+                let filtro = format!("id=eq.{}", id);
+                return crate::demo::upsert("tesseramenti", &filtro, body);
+            }
+            return crate::demo::insert("tesseramenti", body);
+        }
         let idsocio = body
             .get("IdSocio")
             .map(json_to_string)
@@ -3058,6 +3330,11 @@ impl SupabaseClient {
 
     /// Elimina una riga dello storico tesseramenti (colonna id).
     pub async fn delete_tesseramento(&self, row_id: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("id=eq.{}", row_id);
+            crate::demo::delete("tesseramenti", &filtro)?;
+            return Ok(());
+        }
         let id = row_id.trim().trim_matches('"');
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
             return Err("Id tesseramento non valido".to_string());
@@ -3121,6 +3398,11 @@ impl SupabaseClient {
 
     /// Cancella tutte le righe di una tabella con questo IdSocio.
     pub async fn delete_righe_idsocio(&self, table_type: &str, idsocio: &str) -> Result<(), String> {
+        if crate::demo::is_active() {
+            let filtro = format!("IdSocio=eq.{}", idsocio);
+            crate::demo::delete(table_type, &filtro)?;
+            return Ok(());
+        }
         let id = idsocio.trim();
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
             return Err("IdSocio non valido".to_string());

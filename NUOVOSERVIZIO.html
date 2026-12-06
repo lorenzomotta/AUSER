@@ -158,17 +158,32 @@
 
                 <div id="ns-ripeti-panel" class="ns-ripeti-panel" hidden>
                     <p class="ns-ripeti-hint">
-                        Operatore e mezzo si scelgono in questa tabella.
-                        La prima riga è la data principale. Per ogni altra data puoi cambiare ora, operatore e mezzo.
+                        La prima riga è la data principale.
+                        Per ogni data puoi cambiare ora, operatore, accompagnatore, mezzo, donazione, numero ricevuta e data ricevuta.
                     </p>
                     <div class="ns-ripeti-tabella-wrap">
                         <table class="ns-ripeti-tabella">
+                            <colgroup>
+                                <col class="ns-ripeti-col-data">
+                                <col class="ns-ripeti-col-ora">
+                                <col class="ns-ripeti-col-operatore">
+                                <col class="ns-ripeti-col-acc">
+                                <col class="ns-ripeti-col-mezzo">
+                                <col class="ns-ripeti-col-don">
+                                <col class="ns-ripeti-col-ric">
+                                <col class="ns-ripeti-col-data-ric">
+                                <col class="ns-ripeti-col-azioni">
+                            </colgroup>
                             <thead>
                                 <tr>
-                                    <th>Data prelievo</th>
-                                    <th>Ora sotto casa</th>
+                                    <th>Data</th>
+                                    <th>Ora</th>
                                     <th>Operatore</th>
+                                    <th>Accomp.</th>
                                     <th>Mezzo</th>
+                                    <th>Donaz.</th>
+                                    <th>N. ric.</th>
+                                    <th>Data ric.</th>
                                     <th></th>
                                 </tr>
                             </thead>
@@ -334,6 +349,11 @@
                         <input type="text" id="ns-scadenza-assicurazione" class="ns-input mod-input-scadenza" readonly tabindex="-1"
                             placeholder="—">
                     </div>
+                    <div class="ns-field mod-field-scadenza mod-field-scadenza-revisione">
+                        <label for="ns-scadenza-revisione">SCADENZA REVISIONE</label>
+                        <input type="text" id="ns-scadenza-revisione" class="ns-input mod-input-scadenza" readonly tabindex="-1"
+                            placeholder="—">
+                    </div>
                     <div class="ns-field ns-field-accompagnatore">
                         <label for="ns-accompagnatore">ACCOMPAGNATORE</label>
                         <select id="ns-accompagnatore" class="ns-input">
@@ -412,8 +432,8 @@
                     <div class="ns-tratta-selezionata ns-tariffa-calcolata" id="ns-tariffa-calcolata-box" hidden></div>
                 </div>
                 <p id="ns-ripeti-pagamento-hint" class="ns-ripeti-pagamento-hint" hidden>
-                    Serie ripetuta: l’importo e il numero ricevuta valgono per tutte le date.
-                    L’importo viene salvato solo sul primo servizio; gli altri tengono lo stesso numero di ricevuta.
+                    Ogni data della serie ha la propria donazione, il proprio numero e la propria data ricevuta.
+                    Li scrivi nella tabella della sezione 2. La prima riga segue questi campi.
                 </p>
             </section>
         </form>
@@ -578,6 +598,18 @@
             <div class="ns-dialog-actions ns-modal-nuovo-socio-footer">
                 <button type="button" class="ns-dialog-btn ns-dialog-btn-no" id="ns-modal-nuovo-socio-annulla">ANNULLA</button>
                 <button type="button" class="ns-dialog-btn ns-dialog-btn-si" id="ns-modal-nuovo-socio-salva">SALVA</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="ns-dialog-archiviati" class="ns-dialog-overlay ns-dialog-archiviati-overlay" hidden aria-hidden="true">
+        <div class="ns-dialog ns-dialog-archiviati" role="dialog" aria-modal="true" aria-labelledby="ns-dialog-archiviati-titolo">
+            <h2 id="ns-dialog-archiviati-titolo" class="ns-dialog-titolo">Soci già archiviati</h2>
+            <p id="ns-dialog-archiviati-testo" class="ns-archiviati-testo"></p>
+            <div id="ns-dialog-archiviati-lista" class="ns-archiviati-lista"></div>
+            <p id="ns-dialog-archiviati-errore" class="ns-archiviati-errore" hidden></p>
+            <div class="ns-dialog-actions">
+                <button type="button" class="ns-dialog-btn ns-dialog-btn-no" id="ns-dialog-archiviati-continua">Continua con un nuovo socio</button>
             </div>
         </div>
     </div>

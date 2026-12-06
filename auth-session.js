@@ -189,6 +189,14 @@ export async function rinnovaSessione() {
 async function eseguiRinnovo() {
     let sessione = leggiSessioneSalvata();
     if (!sessione) return null;
+    // Sessione DEMO: niente rinnovo token Supabase
+    if (sessione.demo === true) {
+        if (sessioneScaduta(sessione)) {
+            cancellaSessione();
+            return null;
+        }
+        return sessione;
+    }
     if (!deveRinnovare(sessione)) return sessione;
 
     const lock = localStorage.getItem(LOCK_RINNOVO) || '';
@@ -280,20 +288,87 @@ export function avviaRinnovoAutomatico() {
 export async function richiediSessione() {
     const sessione = await rinnovaSessione();
     if (!sessione || !puoUsareProgramma(sessione)) {
+        try {
+            const { invoke } = await import('@tauri-apps/api/tauri');
+            await invoke('disattiva_modalita_demo').catch(() => {});
+        } catch (_) { /* ignore */ }
         cancellaSessione();
         vaiAlLogin();
         return null;
+    }
+    // Sessione DEMO: riattiva lo store in memoria (es. dopo reload pagina)
+    if (sessione.demo === true) {
+        try {
+            const { invoke } = await import('@tauri-apps/api/tauri');
+            const giaDemo = await invoke('is_modalita_demo').catch(() => false);
+            if (!giaDemo) {
+                await invoke('attiva_modalita_demo');
+            }
+        } catch (err) {
+            console.warn('Riattivazione DEMO non riuscita:', err);
+            cancellaSessione();
+            vaiAlLogin();
+            return null;
+        }
     }
     avviaRinnovoAutomatico();
     return sessione;
 }
 
 /**
+ * Login locale DEMO: nessun contatto con Supabase Auth / tabelle reali.
+ * Utente e password: DEMO / DEMO (maiuscole o minuscole).
+ */
+async function loginModalitaDemo(invoke) {
+    const info = await invoke('attiva_modalita_demo');
+    const sessione = {
+        user_id: info?.user_id || 'demo-user-id',
+        email: info?.email || 'demo@local',
+        username: info?.username || 'DEMO',
+        access_token: 'demo-token',
+        refresh_token: '',
+        expires_at: Date.now() + 24 * 60 * 60 * 1000,
+        is_admin: true,
+        programma: true,
+        calendario: true,
+        protondrive: false,
+        sidebar_menu: {},
+        demo: true
+    };
+    salvaSessione(sessione);
+    return sessione;
+}
+
+function isCredenzialiDemo(email, password) {
+    const u = String(email || '').trim().toUpperCase();
+    const p = String(password || '').trim().toUpperCase();
+    return (u === 'DEMO' || u === 'DEMO@LOCAL') && p === 'DEMO';
+}
+
+export function isSessioneDemo(sessione = leggiSessione()) {
+    return !!(sessione && sessione.demo === true);
+}
+
+/**
  * Login email/password via Supabase Auth REST API.
+ * Se utente/password = DEMO/DEMO → modalità demo (dati finti in memoria).
  * @param {Function} invoke - tauri invoke
  */
 export async function loginConEmailPassword(invoke, email, password) {
     if (!invoke) throw new Error('Tauri non disponibile');
+
+    // Modalità DEMO: non chiama internet / Supabase
+    if (isCredenzialiDemo(email, password)) {
+        try {
+            await invoke('disattiva_modalita_demo').catch(() => {});
+        } catch (_) { /* ignore */ }
+        return loginModalitaDemo(invoke);
+    }
+
+    // Login normale: assicura che eventuali sessioni DEMO precedenti siano chiuse
+    try {
+        await invoke('disattiva_modalita_demo').catch(() => {});
+    } catch (_) { /* ignore */ }
 
     await invoke('init_supabase_from_config').catch(() => {});
     const authCfg = await invoke('get_supabase_auth_config');
@@ -351,14 +426,23 @@ export async function loginConEmailPassword(invoke, email, password) {
         programma: programmaFlag,
         calendario: perm.calendario === true,
         protondrive: perm.protondrive === true,
-        sidebar_menu: perm.sidebar_menu ?? {}
+        sidebar_menu: perm.sidebar_menu ?? {},
+        demo: false
     };
 
     salvaSessione(sessione);
     return sessione;
 }
 
-export function logout() {
+export async function logout(invoke) {
+    try {
+        if (typeof invoke === 'function') {
+            await invoke('disattiva_modalita_demo').catch(() => {});
+        } else if (isSessioneDemo()) {
+            const { invoke: inv } = await import('@tauri-apps/api/tauri');
+            await inv('disattiva_modalita_demo').catch(() => {});
+        }
+    } catch (_) { /* ignore */ }
     cancellaSessione();
     vaiAlLogin();
 }

@@ -7,7 +7,7 @@ import {
     initModificaManutenzioneModal,
     initScaduteManutenzioniModal
 } from './manutenzioni-mezzo.js';
-import { etichettaMezzo } from './mezzo-etichetta.js';
+import { etichettaMezzo, idMezzo } from './mezzo-etichetta.js';
 
 let invoke;
 let manutenzioneModal = null;
@@ -72,6 +72,7 @@ function createEmptyMezzoTemplate() {
         dotazione: '',
         scadenza_ztl: '',
         scadenza_assicurazione: '',
+        scadenza_revisione: '',
         scadenza_bollo: '',
         in_servizio: 'true',
         note_mezzo: ''
@@ -476,6 +477,271 @@ function iconaMezzoSvg(nome) {
     return '';
 }
 
+const COLORI_NOTI = {
+    azzurro: '#3d9ad1',
+    celeste: '#5eb6e4',
+    bordeaux: '#8b2942',
+    arancione: '#e67e22',
+    arancio: '#e67e22',
+    marrone: '#8d6e63',
+    argento: '#9aa0a6',
+    grigio: '#8d9399',
+    bianco: '#ffffff',
+    bianca: '#ffffff',
+    white: '#ffffff',
+    nero: '#4a4a4a',
+    black: '#4a4a4a',
+    blu: '#2f6fdb',
+    blue: '#2f6fdb',
+    rosso: '#d64545',
+    red: '#d64545',
+    verde: '#2e9b57',
+    green: '#2e9b57',
+    giallo: '#e0b400',
+    yellow: '#e0b400',
+    viola: '#8e44ad',
+    purple: '#8e44ad',
+    rosa: '#e56aa0',
+    pink: '#e56aa0',
+    beige: '#c4b496',
+    oro: '#c9a227',
+    gold: '#c9a227',
+    grey: '#8d9399',
+    gray: '#8d9399'
+};
+
+function normalizzaNomeColore(valore) {
+    return String(valore || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+function normalizzaHexColore(valore) {
+    const trovato = String(valore || '').trim().match(/^#?([0-9a-f]{6}|[0-9a-f]{3})$/i);
+    if (!trovato) return '';
+    let h = trovato[1];
+    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+    return `#${h.toLowerCase()}`;
+}
+
+function hexDaNomeColore(nome) {
+    if (!nome) return '';
+    let migliore = '';
+    let lunghezza = 0;
+    Object.entries(COLORI_NOTI).forEach(([chiave, hex]) => {
+        if ((nome === chiave || nome.includes(chiave)) && chiave.length > lunghezza) {
+            migliore = hex;
+            lunghezza = chiave.length;
+        }
+    });
+    return migliore;
+}
+
+function hexPerPicker(valore) {
+    return normalizzaHexColore(valore) || hexDaNomeColore(normalizzaNomeColore(valore)) || '#ffffff';
+}
+
+function chiaveConfrontoColore(valore) {
+    const nome = normalizzaNomeColore(valore);
+    if (!nome) return '';
+    return normalizzaHexColore(nome) || hexDaNomeColore(nome) || `nome:${nome}`;
+}
+
+function coloreGiaUsato(colore, idEscluso) {
+    const chiave = chiaveConfrontoColore(colore);
+    if (!chiave) return false;
+    return allMezzi.some((mezzo) => {
+        if (String(mezzo.id) === String(idEscluso)) return false;
+        return chiaveConfrontoColore(mezzo.colore_mezzo) === chiave;
+    });
+}
+
+function idMezzoDelRiquadro(root) {
+    if (!root) return 0;
+    if (root.classList?.contains('mezzo-block')) return root.dataset.mezzoId || 0;
+    return 0;
+}
+
+function aggiornaAvvisoColore(root) {
+    const testo = root?.querySelector('[data-field="colore_mezzo"]');
+    const avviso = root?.querySelector('.mezzo-colore-avviso');
+    if (!testo || !avviso) return;
+    const usato = coloreGiaUsato(testo.value, idMezzoDelRiquadro(root));
+    avviso.textContent = usato ? 'COLORE GIA IN USO' : '';
+}
+
+function aggiornaPickerDaTesto(root) {
+    const testo = root?.querySelector('[data-field="colore_mezzo"]');
+    const bottone = root?.querySelector('.mezzo-colore-apri');
+    if (!testo || !bottone) return;
+    bottone.style.background = hexPerPicker(testo.value);
+}
+
+function rgbColoreAci(indice) {
+    const base = [
+        [0, 0, 0],
+        [255, 0, 0],
+        [255, 255, 0],
+        [0, 255, 0],
+        [0, 255, 255],
+        [0, 0, 255],
+        [255, 0, 255],
+        [255, 255, 255],
+        [128, 128, 128],
+        [192, 192, 192]
+    ];
+    if (indice <= 9) return base[Math.max(0, indice)];
+    if (indice >= 250) {
+        const grigio = [51, 91, 132, 173, 214, 255][indice - 250] || 255;
+        return [grigio, grigio, grigio];
+    }
+
+    const n = indice - 10;
+    const tinta = Math.floor(n / 10);
+    const tono = n % 10;
+    const settore = Math.floor(tinta / 4);
+    const passo = tinta % 4;
+    const sale = [0, 63, 127, 191][passo];
+    const scende = [255, 191, 127, 63][passo];
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (settore === 0) { r = 255; g = sale; b = 0; }
+    else if (settore === 1) { r = scende; g = 255; b = 0; }
+    else if (settore === 2) { r = 0; g = 255; b = sale; }
+    else if (settore === 3) { r = 0; g = scende; b = 255; }
+    else if (settore === 4) { r = sale; g = 0; b = 255; }
+    else { r = 255; g = 0; b = scende; }
+
+    const fattore = [255, 165, 127, 76, 38][Math.floor(tono / 2)];
+    r = Math.round(r * fattore / 255);
+    g = Math.round(g * fattore / 255);
+    b = Math.round(b * fattore / 255);
+    if (tono % 2 === 1) {
+        const massimo = Math.max(r, g, b);
+        r += Math.floor((massimo - r) / 2);
+        g += Math.floor((massimo - g) / 2);
+        b += Math.floor((massimo - b) / 2);
+    }
+    return [r, g, b];
+}
+
+function hexDaRgb(rgb) {
+    return `#${rgb.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+}
+
+let paletteColoreRoot = null;
+
+function chiudiPaletteColore() {
+    const pal = document.getElementById('mezzo-palette');
+    if (pal) pal.hidden = true;
+    paletteColoreRoot = null;
+}
+
+function assicuraPaletteColore() {
+    if (document.getElementById('mezzo-palette')) return;
+    const pal = document.createElement('div');
+    pal.id = 'mezzo-palette';
+    pal.className = 'mezzo-palette';
+    pal.hidden = true;
+    pal.innerHTML = `
+        <div class="mezzo-palette-standard"></div>
+        <div class="mezzo-palette-griglia"></div>
+        <div class="mezzo-palette-grigi"></div>
+    `;
+    const standard = pal.querySelector('.mezzo-palette-standard');
+    const griglia = pal.querySelector('.mezzo-palette-griglia');
+    const grigi = pal.querySelector('.mezzo-palette-grigi');
+
+    for (let i = 0; i <= 255; i += 1) {
+        const quad = document.createElement('button');
+        quad.type = 'button';
+        quad.className = 'mezzo-palette-quad';
+        quad.dataset.hex = hexDaRgb(rgbColoreAci(i));
+        quad.title = `Colore ${i}`;
+        quad.setAttribute('aria-label', `Colore ${i}`);
+        quad.style.background = quad.dataset.hex;
+        if (i <= 9) {
+            standard.appendChild(quad);
+        } else if (i >= 250) {
+            grigi.appendChild(quad);
+        } else {
+            const n = i - 10;
+            quad.style.gridColumn = String(Math.floor(n / 10) + 1);
+            quad.style.gridRow = String((n % 10) + 1);
+            griglia.appendChild(quad);
+        }
+    }
+
+    pal.addEventListener('click', (e) => {
+        const quad = e.target.closest('.mezzo-palette-quad');
+        if (!quad || !paletteColoreRoot) return;
+        const testo = paletteColoreRoot.querySelector('[data-field="colore_mezzo"]');
+        if (testo) testo.value = quad.dataset.hex;
+        syncColoreUi(paletteColoreRoot);
+        chiudiPaletteColore();
+    });
+
+    document.body.appendChild(pal);
+
+    document.addEventListener('mousedown', (e) => {
+        const aperta = document.getElementById('mezzo-palette');
+        if (!aperta || aperta.hidden) return;
+        if (aperta.contains(e.target) || e.target.closest?.('.mezzo-colore-apri')) return;
+        chiudiPaletteColore();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        const aperta = document.getElementById('mezzo-palette');
+        if (!aperta || aperta.hidden || e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        chiudiPaletteColore();
+    }, true);
+}
+
+function apriPaletteColore(bottone, root) {
+    assicuraPaletteColore();
+    const pal = document.getElementById('mezzo-palette');
+    paletteColoreRoot = root;
+    const attuale = hexPerPicker(root.querySelector('[data-field="colore_mezzo"]')?.value);
+    pal.querySelectorAll('.mezzo-palette-quad').forEach((quad) => {
+        quad.classList.toggle('selezionato', quad.dataset.hex === attuale);
+    });
+    pal.hidden = false;
+    const area = bottone.getBoundingClientRect();
+    const larghezza = pal.offsetWidth;
+    const altezza = pal.offsetHeight;
+    let sinistra = area.left;
+    let alto = area.bottom + 4;
+    if (sinistra + larghezza > window.innerWidth - 8) sinistra = window.innerWidth - larghezza - 8;
+    if (alto + altezza > window.innerHeight - 8) alto = area.top - altezza - 4;
+    if (sinistra < 8) sinistra = 8;
+    if (alto < 8) alto = 8;
+    pal.style.left = `${sinistra}px`;
+    pal.style.top = `${alto}px`;
+}
+
+function gestisciClickTavolozza(bottone) {
+    if (!bottone || bottone.disabled) return;
+    const root = bottone.closest('.mezzo-block') || bottone.closest('#form-nuovo-mezzo');
+    if (!root) return;
+    const pal = document.getElementById('mezzo-palette');
+    if (pal && !pal.hidden && paletteColoreRoot === root) {
+        chiudiPaletteColore();
+        return;
+    }
+    apriPaletteColore(bottone, root);
+}
+
+function syncColoreUi(root) {
+    aggiornaPickerDaTesto(root);
+    aggiornaAvvisoColore(root);
+}
+
 function createMezzoBlock(mezzo) {
     const inServizio = isTruthyFlag(mezzo.in_servizio);
     const block = document.createElement('div');
@@ -492,10 +758,6 @@ function createMezzoBlock(mezzo) {
                 <div class="mezzo-form-group mezzo-form-group-nr-interno">
                     <label>N. INTERNO</label>
                     <input type="text" data-field="nr_automezzo" value="${escapeHtml(mezzo.nr_automezzo || '')}" readonly>
-                </div>
-                <div class="mezzo-form-group mezzo-form-group-colore">
-                    <label>COLORE</label>
-                    <input type="text" data-field="colore_mezzo" value="${escapeHtml(mezzo.colore_mezzo || '')}" readonly>
                 </div>
                 <div class="mezzo-form-group mezzo-form-group-marca">
                     <label>MARCA</label>
@@ -515,6 +777,7 @@ function createMezzoBlock(mezzo) {
                 </div>
                 ${scadenzaFieldHtml('SCAD. ZTL', 'scadenza_ztl', mezzo.scadenza_ztl)}
                 ${scadenzaFieldHtml('SCAD. ASSIC.', 'scadenza_assicurazione', mezzo.scadenza_assicurazione)}
+                ${scadenzaFieldHtml('SCAD. REVISIONE', 'scadenza_revisione', mezzo.scadenza_revisione)}
                 <div class="mezzo-form-group mezzo-form-group-inservizio">
                     <label>IN SERV.</label>
                     <div class="mezzo-checkbox-container">
@@ -524,6 +787,20 @@ function createMezzoBlock(mezzo) {
                 <div class="mezzo-form-group mezzo-form-group-ultimo-km">
                     <label>ULTIMO KM</label>
                     <input type="text" data-field="ultimo_km" value="${escapeHtml(ultimoKmDiMezzo(mezzo))}" readonly title="Chilometri di arrivo dell'ultimo servizio di questo mezzo">
+                </div>
+                <div class="mezzo-form-group mezzo-form-group-colore">
+                    <label>COLORE NEL PLANNING</label>
+                    <div class="mezzo-colore-riga">
+                        <button type="button" class="mezzo-colore-apri" style="background:${escapeHtml(hexPerPicker(mezzo.colore_mezzo))}" disabled title="Apri i 256 colori" aria-label="Apri i 256 colori"></button>
+                        <input type="text" data-field="colore_mezzo" value="${escapeHtml(mezzo.colore_mezzo || '')}" readonly>
+                    </div>
+                    <p class="mezzo-colore-avviso" aria-live="polite"></p>
+                </div>
+            </div>
+            <div class="mezzo-form-row mezzo-form-row-nota">
+                <div class="mezzo-form-group mezzo-form-group-nota">
+                    <label>NOTE</label>
+                    <textarea data-field="note_mezzo" rows="1" readonly>${escapeHtml(mezzo.note_mezzo || '')}</textarea>
                 </div>
                 <div class="mezzo-form-group mezzo-form-group-actions">
                     <div class="mezzo-block-actions">
@@ -540,15 +817,10 @@ function createMezzoBlock(mezzo) {
                     <span class="mezzo-block-status" aria-live="polite"></span>
                 </div>
             </div>
-            <div class="mezzo-form-row mezzo-form-row-nota">
-                <div class="mezzo-form-group mezzo-form-group-nota">
-                    <label>NOTE</label>
-                    <textarea data-field="note_mezzo" readonly>${escapeHtml(mezzo.note_mezzo || '')}</textarea>
-                </div>
-            </div>
         </div>
     `;
 
+    aggiornaAvvisoColore(block);
     return block;
 }
 
@@ -597,6 +869,10 @@ function setMezzoBlockEditMode(block, editing) {
     if (btnAnnulla) btnAnnulla.hidden = !editing;
 
     setupDotazioneField(block, editing);
+    block.querySelectorAll('.mezzo-colore-apri').forEach((bottone) => {
+        bottone.disabled = !editing;
+    });
+    syncColoreUi(block);
 
     if (editing) {
         block.querySelector('[data-field="nr_automezzo"]')?.focus();
@@ -627,6 +903,7 @@ function collectMezzoFromRoot(root, id = 0) {
         dotazione: getVal('dotazione'),
         scadenza_ztl: getVal('scadenza_ztl'),
         scadenza_assicurazione: getVal('scadenza_assicurazione'),
+        scadenza_revisione: getVal('scadenza_revisione'),
         scadenza_bollo: getVal('scadenza_bollo'),
         in_servizio: inServizioEl?.checked ? 'true' : 'false',
         note_mezzo: root.querySelector('[data-field="note_mezzo"]')?.value?.trim() ?? ''
@@ -655,6 +932,7 @@ function applyFieldsToRoot(root, data) {
         dotazione: data.dotazione,
         scadenza_ztl: data.scadenza_ztl,
         scadenza_assicurazione: data.scadenza_assicurazione,
+        scadenza_revisione: data.scadenza_revisione,
         scadenza_bollo: data.scadenza_bollo,
         note_mezzo: data.note_mezzo,
         ultimo_km: data.ultimo_km != null ? data.ultimo_km : ultimoKmDiMezzo(data)
@@ -665,6 +943,7 @@ function applyFieldsToRoot(root, data) {
 
     const chk = root.querySelector('[data-field="in_servizio"]');
     if (chk) chk.checked = isTruthyFlag(data.in_servizio);
+    syncColoreUi(root);
 }
 
 function applyMezzoDataToBlock(block, data) {
@@ -726,6 +1005,11 @@ async function saveMezzoBlock(block) {
         setBlockStatus(block, 'N. mezzo non valido', true);
         return;
     }
+    if (coloreGiaUsato(payload.colore_mezzo, payload.id)) {
+        aggiornaAvvisoColore(block);
+        setBlockStatus(block, 'COLORE GIA IN USO', true);
+        return;
+    }
 
     const btnSalva = block.querySelector('.btn-mezzo-salva');
     if (btnSalva) btnSalva.disabled = true;
@@ -763,6 +1047,138 @@ function chiudiDialogEliminaMezzo() {
     const btnNo = document.getElementById('mezzi-dialog-elimina-no');
     if (btnSi) btnSi.disabled = false;
     if (btnNo) btnNo.disabled = false;
+}
+
+function opzioniAltriMezzi(idEscluso) {
+    return allMezzi
+        .filter((m) => idMezzo(m) && idMezzo(m) !== String(idEscluso))
+        .map((m) => {
+            const id = idMezzo(m);
+            return `<option value="${escapeHtml(id)}">${escapeHtml(etichettaMezzo(m, { conColore: false }))}</option>`;
+        })
+        .join('');
+}
+
+function chiudiModaleSpostaServizi() {
+    const overlay = document.getElementById('mezzi-dialog-sposta');
+    if (overlay) {
+        overlay.hidden = true;
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+    const btnSi = document.getElementById('mezzi-dialog-sposta-si');
+    const btnNo = document.getElementById('mezzi-dialog-sposta-no');
+    if (btnSi) btnSi.disabled = false;
+    if (btnNo) btnNo.disabled = false;
+}
+
+function impostaStatoSposta(message, isError = false) {
+    const el = document.getElementById('mezzi-dialog-sposta-status');
+    if (!el) return;
+    el.textContent = message;
+    el.classList.toggle('error', isError);
+}
+
+function apriModaleSpostaServizi(block, servizi) {
+    const id = parseInt(block?.dataset?.mezzoId, 10) || 0;
+    const overlay = document.getElementById('mezzi-dialog-sposta');
+    const tbody = document.getElementById('mezzi-sposta-tbody');
+    const selectTutti = document.getElementById('mezzi-sposta-tutti-select');
+    const testo = document.getElementById('mezzi-dialog-sposta-testo');
+    const btnSi = document.getElementById('mezzi-dialog-sposta-si');
+    if (!overlay || !tbody || !selectTutti || !id) return;
+
+    mezzoDaEliminareId = id;
+    const opzioni = opzioniAltriMezzi(id);
+    const scegli = '<option value="">Scegli il mezzo</option>';
+    selectTutti.innerHTML = scegli + opzioni;
+    tbody.innerHTML = servizi.map((servizio) => `
+        <tr data-servizio-id="${escapeHtml(servizio.id)}">
+            <td>${escapeHtml(servizio.data_prelievo || '')}</td>
+            <td>${escapeHtml(servizio.ora_inizio || '')}</td>
+            <td>${escapeHtml(servizio.socio_trasportato || '')}</td>
+            <td>${escapeHtml(servizio.operatore || '')}</td>
+            <td><select class="mezzi-sposta-mezzo">${scegli}${opzioni}</select></td>
+        </tr>
+    `).join('');
+
+    const quanti = servizi.length;
+    if (testo) {
+        testo.textContent = quanti === 1
+            ? 'Questo mezzo ha 1 servizio ancora da eseguire. Scegli un altro mezzo, poi potrai eliminarlo.'
+            : `Questo mezzo ha ${quanti} servizi ancora da eseguire. Scegli un altro mezzo per ognuno, poi potrai eliminarlo.`;
+    }
+    impostaStatoSposta(opzioni ? '' : 'Non ci sono altri mezzi. Aggiungine uno prima di eliminare questo.', !opzioni);
+    if (btnSi) btnSi.disabled = !opzioni;
+
+    overlay.hidden = false;
+    overlay.setAttribute('aria-hidden', 'false');
+    selectTutti.focus();
+}
+
+async function spostaServiziEPoiElimina() {
+    const id = mezzoDaEliminareId;
+    const block = document.querySelector(`.mezzo-block[data-mezzo-id="${id}"]`);
+    const tbody = document.getElementById('mezzi-sposta-tbody');
+    const btnSi = document.getElementById('mezzi-dialog-sposta-si');
+    const btnNo = document.getElementById('mezzi-dialog-sposta-no');
+    if (!tbody || !id) return;
+
+    const righe = [...tbody.querySelectorAll('tr')].map((tr) => ({
+        id: parseInt(tr.dataset.servizioId, 10) || 0,
+        mezzo: tr.querySelector('select')?.value?.trim() || ''
+    }));
+    if (righe.some((riga) => !riga.id || !riga.mezzo)) {
+        impostaStatoSposta('Scegli un mezzo per ogni servizio.', true);
+        return;
+    }
+    if (righe.some((riga) => riga.mezzo === String(id))) {
+        impostaStatoSposta('Il nuovo mezzo deve essere diverso da quello che vuoi eliminare.', true);
+        return;
+    }
+
+    if (btnSi) btnSi.disabled = true;
+    if (btnNo) btnNo.disabled = true;
+    impostaStatoSposta('Spostamento in corso...');
+
+    try {
+        await invoke('init_supabase_from_config').catch(() => {});
+        await invoke('sposta_mezzo_servizi', { righe });
+        chiudiModaleSpostaServizi();
+        if (block) apriDialogEliminaMezzo(block);
+    } catch (error) {
+        console.error('Errore spostamento servizi:', error);
+        impostaStatoSposta(`Errore: ${error}`, true);
+        if (btnSi) btnSi.disabled = false;
+        if (btnNo) btnNo.disabled = false;
+    }
+}
+
+async function apriControlloEliminaMezzo(block) {
+    if (!block) return;
+    const id = parseInt(block.dataset.mezzoId, 10) || 0;
+    if (!id) {
+        setBlockStatus(block, 'ID mezzo non valido', true);
+        return;
+    }
+    if (!isTauri() || !invoke) {
+        apriDialogEliminaMezzo(block);
+        return;
+    }
+
+    setBlockStatus(block, 'Controllo servizi del mezzo...');
+    try {
+        await invoke('init_supabase_from_config').catch(() => {});
+        const lista = await invoke('get_servizi_da_eseguire_mezzo', { mezzo: String(id) });
+        setBlockStatus(block, '');
+        if (Array.isArray(lista) && lista.length > 0) {
+            apriModaleSpostaServizi(block, lista);
+            return;
+        }
+        apriDialogEliminaMezzo(block);
+    } catch (error) {
+        console.error('Errore controllo servizi mezzo:', error);
+        setBlockStatus(block, `Errore: ${error}`, true);
+    }
 }
 
 function apriDialogEliminaMezzo(block) {
@@ -839,14 +1255,35 @@ async function confermaEliminaMezzo() {
 function bindDialogEliminaMezzoEvents() {
     document.getElementById('mezzi-dialog-elimina-si')?.addEventListener('click', confermaEliminaMezzo);
     document.getElementById('mezzi-dialog-elimina-no')?.addEventListener('click', chiudiDialogEliminaMezzo);
+    document.getElementById('mezzi-dialog-sposta-si')?.addEventListener('click', spostaServiziEPoiElimina);
+    document.getElementById('mezzi-dialog-sposta-no')?.addEventListener('click', chiudiModaleSpostaServizi);
 
     const overlay = document.getElementById('mezzi-dialog-elimina');
     overlay?.addEventListener('click', (e) => {
         if (e.target === overlay) chiudiDialogEliminaMezzo();
     });
 
+    const overlaySposta = document.getElementById('mezzi-dialog-sposta');
+    overlaySposta?.addEventListener('click', (e) => {
+        if (e.target === overlaySposta) chiudiModaleSpostaServizi();
+    });
+
+    document.getElementById('mezzi-sposta-tutti-select')?.addEventListener('change', (e) => {
+        const valore = e.target.value;
+        document.querySelectorAll('#mezzi-sposta-tbody select').forEach((select) => {
+            select.value = valore;
+        });
+    });
+
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
+        const sposta = document.getElementById('mezzi-dialog-sposta');
+        if (sposta && !sposta.hidden) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            chiudiModaleSpostaServizi();
+            return;
+        }
         const dialog = document.getElementById('mezzi-dialog-elimina');
         if (dialog && !dialog.hidden) {
             e.preventDefault();
@@ -886,7 +1323,12 @@ function openNuovoMezzoModal() {
     nuovoMezzoModalOpen = true;
     modal.hidden = false;
     updateNuovoMezzoButtonState();
-    setupDotazioneField(document.getElementById('form-nuovo-mezzo'), true);
+    const formNuovo = document.getElementById('form-nuovo-mezzo');
+    setupDotazioneField(formNuovo, true);
+    formNuovo?.querySelectorAll('.mezzo-colore-apri').forEach((bottone) => {
+        bottone.disabled = false;
+    });
+    syncColoreUi(formNuovo);
     document.getElementById('modal-id-display')?.focus();
 }
 
@@ -895,6 +1337,7 @@ function closeNuovoMezzoModal() {
     const form = document.getElementById('form-nuovo-mezzo');
     if (!modal) return;
 
+    chiudiPaletteColore();
     modal.hidden = true;
     nuovoMezzoModalOpen = false;
     if (form) teardownDotazioneEditControls(form);
@@ -933,6 +1376,11 @@ async function saveNuovoMezzoModal() {
     const payload = collectMezzoFromRoot(form, 0);
     if (!payload.id || payload.id <= 0) {
         setModalStatus('N. mezzo: scrivi un numero intero maggiore di zero', true);
+        return;
+    }
+    if (coloreGiaUsato(payload.colore_mezzo, 0)) {
+        aggiornaAvvisoColore(form);
+        setModalStatus('COLORE GIA IN USO', true);
         return;
     }
 
@@ -988,13 +1436,25 @@ function bindNuovoMezzoModalEvents() {
         annullaNuovoMezzoModal();
     });
 
-    document.getElementById('form-nuovo-mezzo')?.addEventListener('submit', (e) => {
+    const formNuovo = document.getElementById('form-nuovo-mezzo');
+    formNuovo?.addEventListener('submit', (e) => {
         e.preventDefault();
         saveNuovoMezzoModal();
+    });
+    formNuovo?.addEventListener('input', (e) => {
+        if (e.target.matches('[data-field="colore_mezzo"]')) {
+            aggiornaPickerDaTesto(formNuovo);
+            aggiornaAvvisoColore(formNuovo);
+        }
+    });
+    formNuovo?.addEventListener('click', (e) => {
+        const bottone = e.target.closest('.mezzo-colore-apri');
+        if (bottone) gestisciClickTavolozza(bottone);
     });
 }
 
 function populateListaMezzi(mezzi) {
+    chiudiPaletteColore();
     const containerBody = document.getElementById('mezzi-container-body');
     if (!containerBody) return;
 
@@ -1127,6 +1587,12 @@ function bindMezzoContainerEvents() {
     containerBody.dataset.bound = '1';
 
     containerBody.addEventListener('click', (e) => {
+        const bottoneColore = e.target.closest('.mezzo-colore-apri');
+        if (bottoneColore && containerBody.contains(bottoneColore)) {
+            gestisciClickTavolozza(bottoneColore);
+            return;
+        }
+
         const block = e.target.closest('.mezzo-block');
         if (!block) return;
 
@@ -1153,7 +1619,16 @@ function bindMezzoContainerEvents() {
         } else if (e.target.closest('.btn-mezzo-salva')) {
             saveMezzoBlock(block);
         } else if (e.target.closest('.btn-mezzo-elimina')) {
-            apriDialogEliminaMezzo(block);
+            apriControlloEliminaMezzo(block);
+        }
+    });
+
+    containerBody.addEventListener('input', (e) => {
+        const root = e.target.closest('.mezzo-block');
+        if (!root) return;
+        if (e.target.matches('[data-field="colore_mezzo"]')) {
+            aggiornaPickerDaTesto(root);
+            aggiornaAvvisoColore(root);
         }
     });
 }
@@ -1177,6 +1652,7 @@ async function loadAllMezzi() {
                 dotazione: 'Carrozzina',
                 scadenza_ztl: '31/12/2025',
                 scadenza_assicurazione: '15/06/2024',
+                scadenza_revisione: '01/11/2026',
                 scadenza_bollo: '31/08/2026',
                 in_servizio: 'true',
                 note_mezzo: 'Mezzo demo'
@@ -1191,6 +1667,7 @@ async function loadAllMezzi() {
                 dotazione: '',
                 scadenza_ztl: '',
                 scadenza_assicurazione: '31/12/2026',
+                scadenza_revisione: '20/12/2026',
                 scadenza_bollo: '',
                 in_servizio: 'false',
                 note_mezzo: ''

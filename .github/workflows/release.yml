@@ -47,11 +47,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'AUSER Gestione Operativa v__VERSION__'
           releaseBody: |
-            Nuova versione v1.0.23:
-            - Elenco mezzi: N. INTERNO (Numero_Mezzo) modificabile e COLORE (ColoreMezzo, anche vuoto)
-            - Tolta dalla scheda la Scadenza Bollo
-            - Scelta mezzo in Nuovo/Modifica servizio e calendario mobile: include n. interno e colore
-            - N. MEZZO resta IdAutomezzo (riferimento servizi)
+            Nuova versione v1.0.24:
+            - Elenco mezzi: colore nel planning con tavolozza, avviso se il colore è già usato, scadenza revisione
+            - Un mezzo con servizi ancora da eseguire non si elimina: prima si spostano quei servizi
+            - I servizi già eseguiti tengono numero, marca, modello e targa sulla scheda
+            - Report settimanale: colore del mezzo, doppio clic per modificare, dettaglio mezzo al passaggio del mouse
+            - Nella scelta del mezzo non compare più il colore
+            - Soci archiviati: si riattivano senza segnarli Attivo, con filtro in elenco soci
 
             Gli utenti con l'app già installata riceveranno un avviso all'avvio
             e potranno aggiornare con un clic.

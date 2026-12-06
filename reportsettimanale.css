@@ -4,6 +4,13 @@
     box-sizing: border-box;
 }
 
+html,
+body {
+    height: auto;
+    min-height: 100%;
+    overflow: auto;
+}
+
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     background-color: #e8e6e3;
@@ -255,6 +262,19 @@ body {
     margin-bottom: 0;
 }
 
+.day-cell .servizio-item[data-servizio-id] {
+    cursor: pointer;
+}
+
+.day-cell .servizio-colore-mezzo {
+    background-color: var(--mezzo-bg);
+    border-left: 4px solid var(--mezzo-bordo);
+    padding: 1px 4px 1px 6px;
+    border-radius: 2px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
 /* Stampa A4 orizzontale */
 @page {
     size: A4 landscape;
@@ -268,7 +288,10 @@ body {
         print-color-adjust: exact;
     }
 
-    .no-print {
+    .no-print,
+    .modal-modifica-overlay,
+    .mod-dialog-overlay,
+    .ct-dialog-overlay {
         display: none !important;
     }
 

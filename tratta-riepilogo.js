@@ -12,6 +12,15 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
+/** Toglie la frase di servizio principale, se è rimasta in note già salvate. */
+export function senzaFraseImportoSerie(testo) {
+    return String(testo || '')
+        .replace(/\s*Importo e ricevuta(?:\s+n\.\s*\S+|\s+unica)?\s+su questo servizio\.?/gi, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+\n/g, '\n')
+        .trim();
+}
+
 /** Note da mostrare all'utente (senza blocchi tecnici tratta / tariffa / pagamento cumulativo) */
 export function testoNoteFineVisibile(noteFine) {
     let note = parseTrattaDaNote(noteFine).notePulite;
@@ -22,7 +31,7 @@ export function testoNoteFineVisibile(noteFine) {
         .replace(/\[\[PCUM\]\]([\s\S]*?)\[\[\/PCUM\]\]/g, '')
         .replace(/^\s*\n/, '')
         .trim();
-    return note;
+    return senzaFraseImportoSerie(note);
 }
 
 /** Estrae JSON tratta dalle note e restituisce note senza marker */
@@ -244,13 +253,17 @@ export async function apriFinestraSelezioneTratta() {
 
     if (isTauriRuntime()) {
         try {
-            const { WebviewWindow } = await import('@tauri-apps/api/window');
+            const { WebviewWindow, LogicalSize } = await import('@tauri-apps/api/window');
             const label = 'tratte-fuori-asti-select';
+            const larghezza = 933;
+            const altezza = 680;
 
             const existing = WebviewWindow.getByLabel(label);
             if (existing) {
                 try {
                     await existing.show();
+                    await existing.setSize(new LogicalSize(larghezza, altezza)).catch(() => {});
+                    await existing.center().catch(() => {});
                     await existing.setFocus();
                     return;
                 } catch (err) {
@@ -262,8 +275,8 @@ export async function apriFinestraSelezioneTratta() {
             const webview = new WebviewWindow(label, {
                 url,
                 title: 'Costo Tratte Fuori Asti',
-                width: 900,
-                height: 800,
+                width: larghezza,
+                height: altezza,
                 resizable: true,
                 maximized: false,
                 decorations: true,
@@ -276,7 +289,7 @@ export async function apriFinestraSelezioneTratta() {
         }
     }
 
-    window.open(url, 'tratte-fuori-asti-select', 'width=900,height=800');
+    window.open(url, 'tratte-fuori-asti-select', 'width=933,height=680');
 }
 
 let listenerTrattaGlobaleAttivo = false;
