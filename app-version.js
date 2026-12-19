@@ -2,7 +2,7 @@
  * Versione app (da tauri.conf.json / Cargo.toml) — titolo finestra e UI.
  */
 
-const FALLBACK_VERSION = '1.0.25';
+const FALLBACK_VERSION = '1.0.26';
 
 export async function getAppVersion() {
     try {

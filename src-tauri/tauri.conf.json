@@ -8,7 +8,7 @@
   },
   "package": {
     "productName": "AUSER Gestione Operativa",
-    "version": "1.0.25"
+    "version": "1.0.26"
   },
   "tauri": {
     "allowlist": {
@@ -99,7 +99,7 @@
         "fullscreen": false,
         "maximized": true,
         "resizable": true,
-        "title": "AUSER Asti - Accesso v1.0.25",
+        "title": "AUSER Asti - Accesso v1.0.26",
         "width": 1400,
         "height": 900,
         "minWidth": 1024,

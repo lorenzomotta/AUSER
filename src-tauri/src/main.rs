@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 use std::fs;
 
 mod demo;
+mod oauth_callback;
 mod sharepoint;
 mod supabase;
 use sharepoint::{SharePointClient, SharePointConfig};
@@ -12159,12 +12160,17 @@ async fn init_supabase_from_config() -> Result<(), String> {
 // Comando per ottenere URL di autorizzazione OAuth2
 #[tauri::command]
 async fn get_oauth_authorization_url(
+    app: tauri::AppHandle,
     tenant_id: String,
     client_id: String,
     sharepoint_url: String,
     redirect_uri: String,
 ) -> Result<String, String> {
     use rand::Rng;
+
+    // Nell'app installata localhost:1420 non è servito da Vite:
+    // apriamo un piccolo ascolto locale per ricevere il codice Microsoft.
+    oauth_callback::ensure_listener(app)?;
     
     // Genera uno state random per sicurezza
     let state: String = rand::thread_rng()

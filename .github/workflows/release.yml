@@ -47,12 +47,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: 'AUSER Gestione Operativa v__VERSION__'
           releaseBody: |
-            Nuova versione v1.0.25:
-            - Report SharePoint temporaneo (sola lettura): operatori, mesi, km e sezioni Asti / fuori / AUSER
-            - Filtro doppio clic su operatore o colonna del riepilogo
-            - Esportazione Excel della tabella servizi
-            - Il report si abilita da Gestione utenti (REPORT SHAREPOINT TEMP)
-            - Login Microsoft per leggere l'elenco SERVIZI su SharePoint
+            Nuova versione v1.0.26:
+            - Collegamento SharePoint nell'app installata: dopo il login Microsoft la finestra non si ferma più su localhost
+            - Il report SharePoint temporaneo resta in sola lettura, con operatori, mesi, km, filtri ed Excel
 
             Gli utenti con l'app già installata riceveranno un avviso all'avvio
             e potranno aggiornare con un clic.

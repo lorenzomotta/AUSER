@@ -1,6 +1,6 @@
 GUIDA ALLA STRUTTURA DEL PROGRAMMA
 AUSER Asti — Gestione Operativa
-Versione descritta: 1.0.25
+Versione descritta: 1.0.26
 
 Questa guida è per chi vede il progetto per la prima volta.
 Non spiega ogni riga. Spiega dove sono le cose e come si parlano.
@@ -237,6 +237,11 @@ Dal terminale, nella cartella del progetto:
 Parte il motore e anche un piccolo server locale (porta 1420)
 che mostra le schermate. Se modifichi HTML, CSS o JS,
 spesso basta guardare di nuovo la finestra.
+
+Il login Microsoft torna sempre su http://localhost:1420.
+In sviluppo quella pagina la serve il server di prova.
+Nell'app installata la porta 1420 la apre il file oauth_callback.rs,
+altrimenti dopo l'accesso comparirebbe "localhost ha rifiutato la connessione".
 Se modifichi un file Rust (main.rs o supabase.rs),
 il programma si ricompila da solo: aspetta che finisca.
 
