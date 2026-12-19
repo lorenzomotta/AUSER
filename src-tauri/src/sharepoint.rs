@@ -198,6 +198,110 @@ impl SharePointClient {
         Ok(())
     }
 
+    /// Rimuove il token corrente (es. token applicazione senza permessi sul sito)
+    pub fn clear_access_token(&mut self) {
+        self.config.access_token = None;
+        self.config.refresh_token = None;
+        self.config.expires_at = None;
+    }
+
+    /// Verifica che il token possa davvero leggere il sito SharePoint (evita falsi "ok")
+    pub async fn probe_site_access(&mut self) -> Result<(), String> {
+        self.ensure_valid_token().await?;
+        let access_token = self
+            .config
+            .access_token
+            .as_ref()
+            .ok_or("Access token non disponibile")?;
+
+        let site_url = self.config.site_url.trim_end_matches('/');
+        let parsed_url = url::Url::parse(site_url)
+            .map_err(|e| format!("Errore nel parsing URL sito: {}", e))?;
+        let hostname = parsed_url
+            .host_str()
+            .ok_or("Hostname non valido nell'URL del sito")?;
+        let path = parsed_url.path();
+        let site_id_url = format!("https://graph.microsoft.com/v1.0/sites/{}:{}", hostname, path);
+
+        let client = reqwest::Client::new();
+        let response = client
+            .get(&site_id_url)
+            .header("Authorization", format!("Bearer {}", access_token))
+            .send()
+            .await
+            .map_err(|e| format!("Errore verifica accesso sito: {}", e))?;
+
+        if response.status().is_success() {
+            println!("✓ Probe SharePoint OK: accesso al sito verificato");
+            return Ok(());
+        }
+
+        let status = response.status();
+        let error_text = response.text().await.unwrap_or_default();
+        Err(format!(
+            "Accesso al sito SharePoint negato ({}): {}. Serve login Microsoft (OAuth) con permesso Sites.Read.All, oppure permesso Applicazione Sites.Read.All sull'app Azure.",
+            status, error_text
+        ))
+    }
+
+    /// Token applicazione (client credentials) — utile per report sola lettura
+    pub async fn get_token_client_credentials(&mut self) -> Result<(), String> {
+        let tenant_id = self
+            .config
+            .tenant_id
+            .as_ref()
+            .ok_or("Tenant ID non configurato")?;
+        let client_id = self
+            .config
+            .client_id
+            .as_ref()
+            .ok_or("Client ID non configurato")?;
+        let client_secret = self
+            .config
+            .client_secret
+            .as_ref()
+            .ok_or("Client Secret non configurato")?;
+
+        let token_url = format!(
+            "https://login.microsoftonline.com/{}/oauth2/v2.0/token",
+            tenant_id
+        );
+        let params = [
+            ("grant_type", "client_credentials"),
+            ("client_id", client_id.as_str()),
+            ("client_secret", client_secret.as_str()),
+            ("scope", "https://graph.microsoft.com/.default"),
+        ];
+
+        let client = reqwest::Client::new();
+        let response = client
+            .post(&token_url)
+            .form(&params)
+            .send()
+            .await
+            .map_err(|e| format!("Errore richiesta client_credentials: {}", e))?;
+
+        if !response.status().is_success() {
+            let error_text = response.text().await.unwrap_or_default();
+            return Err(format!(
+                "Client credentials non riuscito (serve permesso applicazione Sites.Read.All): {}",
+                error_text
+            ));
+        }
+
+        let token_data: TokenResponse = response
+            .json()
+            .await
+            .map_err(|e| format!("Errore parsing token client_credentials: {}", e))?;
+
+        self.config.access_token = Some(token_data.access_token);
+        if let Some(expires_in) = token_data.expires_in {
+            self.config.expires_at =
+                Some(Utc::now() + chrono::Duration::seconds(expires_in as i64 - 300));
+        }
+        Ok(())
+    }
+
     // Genera URL di autorizzazione OAuth2
     pub fn get_authorization_url(&self, redirect_uri: &str, state: &str) -> Result<String, String> {
         let tenant_id = self.config.tenant_id.as_ref()
@@ -687,54 +791,23 @@ impl SharePointClient {
         Ok(items_sorted)
     }
     
-    // Versione che restituisce gli elementi raw (con fields) prima della conversione
-    pub async fn get_list_items_raw(
-        &mut self,
-        list_name: &str,
-        filter: Option<&str>,
-    ) -> Result<Vec<serde_json::Value>, String> {
-        // Usa la stessa logica di get_list_items ma restituisci all_results invece di items
-        // Chiama get_list_items internamente per ottenere all_results
-        // Per semplicità, duplichiamo la logica di get_list_items ma restituiamo all_results
-        // In realtà, per evitare duplicazione, possiamo estrarre la logica comune
-        // Ma per ora, chiamiamo get_list_items e poi... no, non possiamo perché restituisce items convertiti
-        
-        // Per ora, duplichiamo la logica. In futuro possiamo refactorizzare
-        println!("🔄 [SHAREPOINT] get_list_items_raw CHIAMATO - lista: {}, filtro: {:?}", list_name, filter);
-        // Verifica e aggiorna il token se necessario
-        self.ensure_valid_token().await?;
-        
-        // Ottieni access_token dopo il refresh (potrebbe essere cambiato)
-        let access_token = self
-            .config
-            .access_token
-            .as_ref()
-            .ok_or("Access token non disponibile. Esegui prima l'autenticazione.")?;
-
-        // Estrai hostname e path dal site_url
+    async fn resolve_site_id(
+        &self,
+        client: &reqwest::Client,
+        access_token: &str,
+    ) -> Result<String, String> {
         let site_url = self.config.site_url.trim_end_matches('/');
         let parsed_url = url::Url::parse(site_url)
             .map_err(|e| format!("Errore nel parsing URL sito: {}", e))?;
-        
-        let hostname = parsed_url.host_str()
+        let hostname = parsed_url
+            .host_str()
             .ok_or("Hostname non valido nell'URL del sito")?;
         let path = parsed_url.path();
-        
-        // Costruisci l'URL per ottenere l'ID del sito usando Microsoft Graph
         let site_id_url = format!("https://graph.microsoft.com/v1.0/sites/{}:{}", hostname, path);
-        
-        println!("🔍 URL SITO SharePoint: {}", site_url);
-        println!("🔍 Nome lista cercata: {}", list_name);
-        
-        let client = reqwest::Client::new();
-        
-        // Ottieni l'ID del sito
+
         let site_response = client
             .get(&site_id_url)
             .header("Authorization", format!("Bearer {}", access_token))
-            .header("Cache-Control", "no-cache, no-store, must-revalidate")
-            .header("Pragma", "no-cache")
-            .header("Expires", "0")
             .send()
             .await
             .map_err(|e| format!("Errore nella richiesta ID sito: {}", e))?;
@@ -742,7 +815,10 @@ impl SharePointClient {
         if !site_response.status().is_success() {
             let status = site_response.status();
             let error_text = site_response.text().await.unwrap_or_default();
-            return Err(format!("Errore nell'ottenimento ID sito: {} - {}", status, error_text));
+            return Err(format!(
+                "Errore nell'ottenimento ID sito: {} - {}",
+                status, error_text
+            ));
         }
 
         let site_json: serde_json::Value = site_response
@@ -750,54 +826,190 @@ impl SharePointClient {
             .await
             .map_err(|e| format!("Errore nel parsing risposta sito: {}", e))?;
 
-        let site_id = site_json["id"]
+        site_json["id"]
             .as_str()
-            .ok_or("ID sito non trovato nella risposta")?;
-        
-        println!("✓ ID sito ottenuto: {}", site_id);
+            .map(|s| s.to_string())
+            .ok_or_else(|| "ID sito non trovato nella risposta".to_string())
+    }
 
-        // Ottieni l'ID della lista
-        let list_url = format!(
-            "https://graph.microsoft.com/v1.0/sites/{}/lists?$filter=displayName eq '{}'",
-            site_id, list_name
-        );
-        
-        let list_response = client
-            .get(&list_url)
-            .header("Authorization", format!("Bearer {}", access_token))
-            .header("Cache-Control", "no-cache, no-store, must-revalidate")
-            .header("Pragma", "no-cache")
-            .header("Expires", "0")
-            .send()
-            .await
-            .map_err(|e| format!("Errore nella richiesta ID lista: {}", e))?;
-
-        if !list_response.status().is_success() {
-            let status = list_response.status();
-            let error_text = list_response.text().await.unwrap_or_default();
-            return Err(format!("Errore nell'ottenimento ID lista: {} - {}", status, error_text));
-        }
-
-        let list_json: serde_json::Value = list_response
-            .json()
-            .await
-            .map_err(|e| format!("Errore nel parsing risposta lista: {}", e))?;
-
-        let list_id = list_json["value"][0]["id"]
-            .as_str()
-            .ok_or(format!("Lista '{}' non trovata", list_name))?;
-        
-        println!("✓ ID lista ottenuto: {}", list_id);
-        
-        // Costruisci l'URL per ottenere gli items (senza filtro per recuperare tutti)
-        let base_url = format!(
-            "https://graph.microsoft.com/v1.0/sites/{}/lists/{}/items?$expand=fields&$select=id,fields,createdDateTime&$top=500",
+    /// Stima dimensione lista: prova $count, altrimenti una pagina ($top=999)
+    async fn estimate_list_size(
+        &self,
+        client: &reqwest::Client,
+        access_token: &str,
+        site_id: &str,
+        list_id: &str,
+    ) -> i64 {
+        let count_url = format!(
+            "https://graph.microsoft.com/v1.0/sites/{}/lists/{}/items/$count",
             site_id, list_id
         );
-        
-        let mut items_url = base_url;
-        
-        // Aggiungi filtro se presente
+        if let Ok(response) = client
+            .get(&count_url)
+            .header("Authorization", format!("Bearer {}", access_token))
+            .header("ConsistencyLevel", "eventual")
+            .send()
+            .await
+        {
+            if response.status().is_success() {
+                if let Ok(text) = response.text().await {
+                    if let Ok(n) = text.trim().parse::<i64>() {
+                        return n;
+                    }
+                }
+            }
+        }
+
+        // Fallback: una pagina da 999 — se c'è nextLink la lista è grande
+        let page_url = format!(
+            "https://graph.microsoft.com/v1.0/sites/{}/lists/{}/items?$select=id&$top=999",
+            site_id, list_id
+        );
+        if let Ok(response) = client
+            .get(&page_url)
+            .header("Authorization", format!("Bearer {}", access_token))
+            .header("Prefer", "odata.maxpagesize=999")
+            .send()
+            .await
+        {
+            if response.status().is_success() {
+                if let Ok(json) = response.json::<serde_json::Value>().await {
+                    let n = json["value"].as_array().map(|a| a.len()).unwrap_or(0) as i64;
+                    let has_more = json.get("@odata.nextLink").is_some();
+                    if has_more {
+                        // almeno più di una pagina piena
+                        return n + 10_000;
+                    }
+                    return n;
+                }
+            }
+        }
+        -1
+    }
+
+    /// Tra le liste SERVIZI sceglie quella giusta (preferisce esattamente "SERVIZI", non LOREAPP)
+    pub async fn resolve_servizi_list_id(
+        &mut self,
+        preferred_name: &str,
+    ) -> Result<(String, String, i64), String> {
+        self.ensure_valid_token().await?;
+        let access_token = self
+            .config
+            .access_token
+            .as_ref()
+            .ok_or("Access token non disponibile")?
+            .clone();
+        let client = reqwest::Client::new();
+        let site_id = self.resolve_site_id(&client, &access_token).await?;
+
+        let lists_url = format!(
+            "https://graph.microsoft.com/v1.0/sites/{}/lists?$select=id,displayName,name&$top=200",
+            site_id
+        );
+        let lists_response = client
+            .get(&lists_url)
+            .header("Authorization", format!("Bearer {}", access_token))
+            .send()
+            .await
+            .map_err(|e| format!("Errore elenco liste: {}", e))?;
+
+        if !lists_response.status().is_success() {
+            let status = lists_response.status();
+            let error_text = lists_response.text().await.unwrap_or_default();
+            return Err(format!("Errore elenco liste: {} - {}", status, error_text));
+        }
+
+        let lists_json: serde_json::Value = lists_response
+            .json()
+            .await
+            .map_err(|e| format!("Errore parsing liste: {}", e))?;
+
+        let lists = lists_json["value"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+
+        let mut candidati: Vec<(String, String, String)> = Vec::new();
+        for list in &lists {
+            let id = list.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let display = list.get("displayName").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let name = list.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let hay = format!("{} {}", display, name).to_uppercase();
+            // Escludi liste di lookup tipo "STATO SERVIZIO"
+            if hay.contains("STATO") {
+                continue;
+            }
+            if hay.contains("SERVIZI")
+                || display.eq_ignore_ascii_case(preferred_name)
+                || name.eq_ignore_ascii_case(preferred_name)
+            {
+                candidati.push((id, display, name));
+            }
+        }
+
+        if candidati.is_empty() {
+            return Err(format!(
+                "Nessuna lista servizi trovata (cercavo '{}').",
+                preferred_name
+            ));
+        }
+
+        println!("Liste candidate SERVIZI: {}", candidati.len());
+
+        // 1) Preferenza assoluta: nome esatto "SERVIZI"
+        for (id, display, name) in &candidati {
+            if display.eq_ignore_ascii_case("SERVIZI") || name.eq_ignore_ascii_case("SERVIZI") {
+                let count = self
+                    .estimate_list_size(&client, &access_token, &site_id, id)
+                    .await;
+                println!(
+                    "Lista servizi scelta (nome esatto): '{}' (stima {} elementi)",
+                    display, count
+                );
+                return Ok((site_id, id.clone(), count));
+            }
+        }
+
+        // 2) Altrimenti la più grande (stima per pagina / $count)
+        let mut best: Option<(String, String, i64)> = None;
+        for (id, display, name) in &candidati {
+            let count = self
+                .estimate_list_size(&client, &access_token, &site_id, id)
+                .await;
+            println!(
+                "  • '{}' (name={}) → stima {} elementi",
+                display, name, count
+            );
+            let better = match &best {
+                None => true,
+                Some((_, _, best_count)) => count > *best_count,
+            };
+            if better {
+                best = Some((id.clone(), display.clone(), count));
+            }
+        }
+
+        let (list_id, display, count) = best.ok_or_else(|| "Nessuna lista servizi".to_string())?;
+        println!("Lista servizi scelta: '{}' (stima {} elementi)", display, count);
+        Ok((site_id, list_id, count))
+    }
+
+    async fn fetch_all_list_items_by_id(
+        &self,
+        client: &reqwest::Client,
+        access_token: &str,
+        site_id: &str,
+        list_id: &str,
+        filter: Option<&str>,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        let mut items_url = format!(
+            "https://graph.microsoft.com/v1.0/sites/{}/lists/{}/items?$expand=fields&$top=999",
+            site_id, list_id
+        );
+
         if let Some(filter_str) = filter {
             let graph_filter = filter_str
                 .replace("DATA_PRELIEVO ge datetime'", "fields/DATA_PRELIEVO ge ")
@@ -805,63 +1017,160 @@ impl SharePointClient {
                 .replace("DATA_PRELIEVO eq datetime'", "fields/DATA_PRELIEVO eq ")
                 .replace("DATA_PRELIEVO gt datetime'", "fields/DATA_PRELIEVO gt ")
                 .replace("'", "");
-            items_url.push_str(&format!("&$filter={}", urlencoding::encode(&graph_filter)));
+            items_url.push_str(&format!(
+                "&$filter={}",
+                urlencoding::encode(&graph_filter)
+            ));
         }
-        
-        // Raccolta per tutti gli elementi (gestione paginazione)
+
         let mut all_results: Vec<serde_json::Value> = Vec::new();
-        let mut current_url = items_url.clone();
+        let mut current_url = items_url;
         let mut page_count = 0;
-        let max_pages = 100;
+        let max_pages = 200;
 
         loop {
             page_count += 1;
             if page_count > max_pages {
+                println!("Raggiunto limite pagine ({})", max_pages);
                 break;
             }
-            
+
             let items_response = client
                 .get(&current_url)
                 .header("Authorization", format!("Bearer {}", access_token))
+                .header("Prefer", "odata.maxpagesize=999")
                 .send()
                 .await
-                .map_err(|e| format!("Errore nella richiesta items (pagina {}): {}", page_count, e))?;
+                .map_err(|e| {
+                    format!("Errore items (pagina {}): {}", page_count, e)
+                })?;
 
             if !items_response.status().is_success() {
                 let status = items_response.status();
                 let error_text = items_response.text().await.unwrap_or_default();
-                return Err(format!("Errore Graph API (pagina {}): {} - {}", page_count, status, error_text));
+                return Err(format!(
+                    "Errore Graph API (pagina {}): {} - {}",
+                    page_count, status, error_text
+                ));
             }
 
             let items_json: serde_json::Value = items_response
                 .json()
                 .await
-                .map_err(|e| format!("Errore nel parsing JSON (pagina {}): {}", page_count, e))?;
+                .map_err(|e| format!("Errore parsing JSON (pagina {}): {}", page_count, e))?;
 
-            let results = items_json["value"]
-                .as_array()
-                .ok_or(format!("Formato risposta Graph API non valido (pagina {})", page_count))?;
-            
+            let results = items_json["value"].as_array().ok_or_else(|| {
+                format!("Formato risposta Graph non valido (pagina {})", page_count)
+            })?;
+
+            println!(
+                "  Pagina {}: {} elementi (totale {})",
+                page_count,
+                results.len(),
+                all_results.len() + results.len()
+            );
+
             if results.is_empty() {
                 break;
             }
-            
+
             all_results.extend(results.iter().cloned());
 
-            let next_link_opt = items_json.get("@odata.nextLink")
+            if let Some(next_link) = items_json
+                .get("@odata.nextLink")
                 .or_else(|| items_json.get("@odata.next"))
-                .and_then(|v| v.as_str());
-            
-            if let Some(next_link) = next_link_opt {
+                .and_then(|v| v.as_str())
+            {
                 current_url = next_link.to_string();
             } else {
                 break;
             }
         }
 
-        println!("✓ Totale elementi raw recuperati: {}", all_results.len());
-        
-        // Restituisci gli elementi raw senza conversione
+        println!("Totale elementi raw recuperati: {}", all_results.len());
+        Ok(all_results)
+    }
+
+    // Versione che restituisce gli elementi raw (con fields) prima della conversione
+    pub async fn get_list_items_raw(
+        &mut self,
+        list_name: &str,
+        filter: Option<&str>,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        println!(
+            "[SHAREPOINT] get_list_items_raw - lista: {}, filtro: {:?}",
+            list_name, filter
+        );
+        self.ensure_valid_token().await?;
+
+        let access_token = self
+            .config
+            .access_token
+            .as_ref()
+            .ok_or("Access token non disponibile. Esegui prima l'autenticazione.")?
+            .clone();
+
+        let client = reqwest::Client::new();
+        println!(
+            "URL SITO SharePoint: {}",
+            self.config.site_url.trim_end_matches('/')
+        );
+
+        let list_up = list_name.to_uppercase();
+        let (site_id, list_id, expected_count) = if list_up.contains("SERVIZI") {
+            // Sceglie automaticamente la lista SERVIZI più grande (es. 3560 vs LOREAPP 283)
+            self.resolve_servizi_list_id(list_name).await?
+        } else {
+            let site_id = self.resolve_site_id(&client, &access_token).await?;
+            let list_url = format!(
+                "https://graph.microsoft.com/v1.0/sites/{}/lists?$filter=displayName eq '{}'",
+                site_id, list_name
+            );
+            let list_response = client
+                .get(&list_url)
+                .header("Authorization", format!("Bearer {}", access_token))
+                .send()
+                .await
+                .map_err(|e| format!("Errore richiesta ID lista: {}", e))?;
+            if !list_response.status().is_success() {
+                let status = list_response.status();
+                let error_text = list_response.text().await.unwrap_or_default();
+                return Err(format!(
+                    "Errore ID lista: {} - {}",
+                    status, error_text
+                ));
+            }
+            let list_json: serde_json::Value = list_response
+                .json()
+                .await
+                .map_err(|e| format!("Errore parsing lista: {}", e))?;
+            let list_id = list_json["value"][0]["id"]
+                .as_str()
+                .ok_or_else(|| format!("Lista '{}' non trovata", list_name))?
+                .to_string();
+            let count = self
+                .estimate_list_size(&client, &access_token, &site_id, &list_id)
+                .await;
+            (site_id, list_id, count)
+        };
+
+        println!(
+            "Lista ID={} (conteggio dichiarato: {})",
+            list_id, expected_count
+        );
+
+        let all_results = self
+            .fetch_all_list_items_by_id(&client, &access_token, &site_id, &list_id, filter)
+            .await?;
+
+        if expected_count > 0 && (all_results.len() as i64) + 50 < expected_count {
+            println!(
+                "ATTENZIONE: recuperati {} item ma conteggio lista = {}",
+                all_results.len(),
+                expected_count
+            );
+        }
+
         Ok(all_results)
     }
 

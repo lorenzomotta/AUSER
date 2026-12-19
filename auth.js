@@ -53,6 +53,36 @@ function isTauriAvailable() {
 const SHAREPOINT_URL = 'https://astiauser.sharepoint.com/sites/CALENDARIOSERVIZISHARE';
 const REDIRECT_URI = 'http://localhost:1420'; // Azure AD non accetta path nel redirect URI
 
+/** true se aperta dal report SharePoint temporaneo (non deve andare alla Home) */
+function isSharepointOnlyMode() {
+    try {
+        const params = new URLSearchParams(window.location.search || '');
+        const mode = (params.get('mode') || '').toLowerCase();
+        return mode === 'sharepoint' || params.get('sharepoint') === '1';
+    } catch (_) {
+        return false;
+    }
+}
+
+async function chiudiFinestraAuthSharePoint() {
+    try {
+        const { appWindow } = await import('@tauri-apps/api/window');
+        const { emit } = await import('@tauri-apps/api/event');
+        try {
+            await emit('sharepoint-oauth-success', { ok: true });
+        } catch (_) { /* ignore */ }
+        setTimeout(async () => {
+            try {
+                await appWindow.close();
+            } catch (e) {
+                console.log('Chiusura finestra auth SharePoint:', e);
+            }
+        }, 800);
+    } catch (e) {
+        console.log('Impossibile chiudere la finestra auth:', e);
+    }
+}
+
 // Configurazione di default (da sostituire con valori reali)
 let tenantId = '';
 let clientId = '';
@@ -439,11 +469,15 @@ document.getElementById('oauth-login-btn').addEventListener('click', async () =>
                         token: result.access_token
                     });
                     
-                    showSuccess('✅ Autenticazione completata con successo! Reindirizzamento...');
-                    
-                    setTimeout(() => {
-                        window.location.href = 'index.html';
-                    }, 1500);
+                    if (isSharepointOnlyMode()) {
+                        showSuccess('✅ SharePoint collegato! Puoi chiudere e caricare il report.');
+                        await chiudiFinestraAuthSharePoint();
+                    } else {
+                        showSuccess('✅ Autenticazione completata con successo! Reindirizzamento...');
+                        setTimeout(() => {
+                            window.location.href = 'index.html';
+                        }, 1500);
+                    }
                 } else {
                     showError('Autenticazione fallita');
                     showCodeInput(); // Fallback
@@ -599,9 +633,13 @@ async function completeAuthentication() {
     await completeAuthenticationWithCode(code);
 }
 
-// Verifica se l'utente è già autenticato
+// Verifica se l'utente è già autenticato (Supabase) — non vale per mode=sharepoint
 async function checkIfAlreadyAuthenticated() {
     if (!isTauriAvailable() || !invoke) {
+        return false;
+    }
+    if (isSharepointOnlyMode()) {
+        console.log('Mode SharePoint: non reindirizzo alla Home anche se Supabase è ok');
         return false;
     }
     
@@ -655,15 +693,34 @@ window.addEventListener('DOMContentLoaded', async () => {
             console.log('config.json Supabase non trovato o errore:', error);
         }
 
-        try {
-            const isAuth = await invoke('check_authentication');
-            if (isAuth) {
-                console.log('Supabase pronto — reindirizzamento a index.html');
-                window.location.href = 'index.html';
-                return;
+        // Solo login app normale: se Supabase è pronto vai alla Home.
+        // Dal report SharePoint (mode=sharepoint) restiamo qui per OAuth Microsoft.
+        if (!isSharepointOnlyMode()) {
+            try {
+                const isAuth = await invoke('check_authentication');
+                if (isAuth) {
+                    console.log('Supabase pronto — reindirizzamento a index.html');
+                    window.location.href = 'index.html';
+                    return;
+                }
+            } catch (error) {
+                console.log('Errore check autenticazione Supabase:', error);
             }
-        } catch (error) {
-            console.log('Errore check autenticazione Supabase:', error);
+        } else {
+            console.log('Mode SharePoint: resto su auth.html per login Microsoft');
+            const info = document.querySelector('.info-text');
+            if (info) {
+                info.textContent =
+                    'Collegamento SharePoint per il report temporaneo. ' +
+                    'Accedi con Microsoft, poi torna al report e premi CARICA REPORT.';
+            }
+            // Avvia subito il login Microsoft (senza far cliccare un secondo pulsante)
+            setTimeout(() => {
+                const btn = document.getElementById('oauth-login-btn');
+                if (btn && !new URLSearchParams(window.location.search).get('code')) {
+                    btn.click();
+                }
+            }, 400);
         }
     } else {
         console.log('💡 Modalità browser: l\'autenticazione OAuth funzionerà solo in modalità Tauri');
@@ -746,13 +803,14 @@ window.addEventListener('DOMContentLoaded', async () => {
                     console.log('Label finestra corrente:', currentLabel);
                     
                     // Se siamo nella finestra OAuth, chiudila e comunica alla finestra principale
-                    if (currentLabel === 'oauth-auth') {
-                        console.log('Siamo nella finestra OAuth, chiudiamo e comunichiamo alla finestra principale');
+                    if (currentLabel === 'oauth-auth' || currentLabel === 'auth-sharepoint-temp' || isSharepointOnlyMode()) {
+                        console.log('Finestra auth SharePoint/OAuth: chiudo senza andare alla Home');
                         
                         // Comunica alla finestra principale che l'autenticazione è completata
                         try {
                             const { emit } = await import('@tauri-apps/api/event');
                             await emit('oauth-success', { message: 'Autenticazione completata' });
+                            await emit('sharepoint-oauth-success', { ok: true });
                         } catch (e) {
                             console.log('Errore nell\'emissione evento:', e);
                         }
@@ -774,10 +832,13 @@ window.addEventListener('DOMContentLoaded', async () => {
                     }
                 } catch (error) {
                     console.error('Errore nel controllo finestra:', error);
-                    // Fallback: reindirizza sempre
-                    setTimeout(() => {
-                        window.location.href = 'index.html';
-                    }, 1000);
+                    if (isSharepointOnlyMode()) {
+                        await chiudiFinestraAuthSharePoint();
+                    } else {
+                        setTimeout(() => {
+                            window.location.href = 'index.html';
+                        }, 1000);
+                    }
                 }
             } else {
                 showError('Autenticazione fallita');

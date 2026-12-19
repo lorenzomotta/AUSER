@@ -3,6 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+        /* Microsoft OAuth torna su http://localhost:1420?code=... → non aprire il login app */
+        (function () {
+            var q = window.location.search || '';
+            if (/[?&]code=/.test(q) || /[?&]error=/.test(q)) {
+                window.location.replace('oauth-callback.html' + q + (window.location.hash || ''));
+            }
+        })();
+    </script>
     <title>Accesso - AUSER Asti</title>
     <link rel="stylesheet" href="responsive-app.css">
     <link rel="stylesheet" href="login.css">

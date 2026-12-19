@@ -9,6 +9,7 @@ export const SIDEBAR_VOCI = [
     { key: 'elenco_servizi', btnId: 'btn-elenco-servizi', label: 'GESTIONE SERVIZI' },
     { key: 'report_giorno', btnId: 'btn-report-giorno', label: 'REPORT DEL GIORNO' },
     { key: 'report_settimanale', btnId: 'btn-report-settimanale', label: 'REPORT SETTIMANALE' },
+    { key: 'report_sharepoint', btnId: 'btn-report-sharepoint', label: 'REPORT SHAREPOINT (TEMP)' },
     { key: 'elenco_soci', btnId: 'btn-elenco-soci', label: 'GESTIONE SOCI' },
     { key: 'tratte_fuori_asti', btnId: 'btn-tratte-fuori-asti', label: 'TRATTE FUORI ASTI' },
     { key: 'elenco_mezzi', btnId: 'btn-elenco-mezzi', label: 'GESTIONE MEZZI' },
@@ -27,6 +28,7 @@ export function defaultSidebarMenu() {
     const menu = {};
     for (const v of SIDEBAR_VOCI_UI) {
         const riservate = [
+            'report_sharepoint',
             'riepilogo_incassi',
             'elenco_operatori',
             'riepilogo_pagamenti',

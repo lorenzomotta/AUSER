@@ -1419,6 +1419,36 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    // Report SharePoint temporaneo (sola lettura — dati vecchi)
+    const reportSharepointBtn = document.getElementById('btn-report-sharepoint');
+    if (reportSharepointBtn) {
+        reportSharepointBtn.addEventListener('click', async () => {
+            if (!puoVedereSidebar('report_sharepoint', sessione)) {
+                alert('Non hai il permesso per aprire Report SharePoint.');
+                return;
+            }
+            if (isTauri()) {
+                try {
+                    await apriFinestraPopup('report-sharepoint', {
+                        url: 'REPORTSHAREPOINT.html',
+                        title: 'Report SharePoint (temporaneo)',
+                        width: 1100,
+                        height: 900,
+                        resizable: true,
+                        maximized: true,
+                        decorations: true,
+                        center: true
+                    });
+                } catch (error) {
+                    console.error('Errore apertura report SharePoint:', error);
+                    window.location.href = 'REPORTSHAREPOINT.html';
+                }
+            } else {
+                window.open('REPORTSHAREPOINT.html', '_blank');
+            }
+        });
+    }
+
     // Imposta il listener per il pulsante INCASSI GIORNALIERI
     const riepilogoIncassiBtn = document.getElementById('btn-riepilogo-incassi');
     if (riepilogoIncassiBtn) {

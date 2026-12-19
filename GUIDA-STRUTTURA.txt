@@ -1,6 +1,6 @@
 GUIDA ALLA STRUTTURA DEL PROGRAMMA
 AUSER Asti — Gestione Operativa
-Versione descritta: 1.0.22
+Versione descritta: 1.0.25
 
 Questa guida è per chi vede il progetto per la prima volta.
 Non spiega ogni riga. Spiega dove sono le cose e come si parlano.
@@ -57,7 +57,8 @@ Nella cartella principale del progetto trovi le schermate (i file HTML, CSS e JS
       il motore in Rust.
       src-tauri/src/main.rs       comandi che le schermate possono chiamare
       src-tauri/src/supabase.rs   lettura e scrittura sul database
-      src-tauri/src/sharepoint.rs codice vecchio, non è più la strada dei dati
+      src-tauri/src/sharepoint.rs codice vecchio; usato solo dal report temporaneo
+      REPORTSHAREPOINT.html (sola lettura elenco LOREAPP_SERVIZI)
       src-tauri/tauri.conf.json   nome del programma, finestre, aggiornamenti
 
   config.json

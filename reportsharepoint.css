@@ -1,0 +1,502 @@
+/* Report SharePoint — compatto e stampabile */
+
+* { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 11px;
+    color: #111;
+    background: #dcdcdc;
+    line-height: 1.15;
+}
+
+.rsp-toolbar {
+    display: grid;
+    grid-template-columns: 100px 1fr auto;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 10px;
+    background: #cfcfcf;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+}
+
+.rsp-toolbar-destra {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+}
+
+.rsp-title-box {
+    text-align: center;
+    font-weight: 800;
+    font-size: 13px;
+    background: #fff8e1;
+    border: 1px solid #111;
+    padding: 5px 8px;
+}
+
+.rsp-btn {
+    border: 1px solid #111;
+    border-radius: 2px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.rsp-btn-chiudi { background: #2e7d32; color: #fff; }
+.rsp-btn-stampa { background: #c62828; color: #fff; }
+.rsp-btn-excel { background: #2e7d32; color: #fff; min-width: 88px; }
+.rsp-btn-azione { background: #1565c0; color: #fff; min-width: 140px; }
+
+.rsp-page {
+    max-width: 1000px;
+    margin: 8px auto 16px;
+    padding: 6px 10px 12px;
+    background: #d8d8d8;
+}
+
+.rsp-avviso {
+    background: #fff3cd;
+    border: 1px solid #111;
+    padding: 4px 8px;
+    margin: 0 0 6px;
+    font-size: 11px;
+}
+
+.rsp-print-header h1 {
+    margin: 0 0 4px;
+    text-align: center;
+    font-size: 14px;
+}
+
+.rsp-controlli {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+
+.rsp-periodo {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+.rsp-periodo-box {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 3px 12px;
+    font-weight: 800;
+    font-size: 12px;
+    min-width: 64px;
+    text-align: center;
+}
+
+.rsp-periodo-label { font-weight: 700; font-size: 11px; }
+
+.rsp-periodo-select {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 3px 6px;
+    font-weight: 800;
+    font-size: 11px;
+    min-width: 110px;
+    cursor: pointer;
+}
+
+.rsp-nav {
+    border: 1px solid #111;
+    background: #fff;
+    width: 26px;
+    height: 26px;
+    font-size: 16px;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.rsp-azioni { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.rsp-stato {
+    text-align: center;
+    font-weight: 700;
+    margin-bottom: 6px;
+    padding: 4px 8px;
+    background: #e8f5e9;
+    border: 1px solid #2e7d32;
+    font-size: 11px;
+}
+
+.rsp-loading,
+.rsp-errore {
+    text-align: center;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #999;
+    margin-bottom: 6px;
+}
+
+.rsp-errore { color: #b71c1c; }
+
+.print-only { display: none; }
+
+/* —— Riepilogo operatori (in testa) —— */
+.rsp-riepilogo {
+    margin: 0 0 8px;
+    background: #fff;
+    border: 1px solid #111;
+}
+
+.rsp-riepilogo-titolo {
+    font-weight: 800;
+    text-align: center;
+    padding: 3px 6px;
+    background: #eceff1;
+    border-bottom: 1px solid #111;
+    font-size: 12px;
+}
+
+.rsp-riepilogo-riga {
+    display: grid;
+    grid-template-columns: 1.5fr repeat(var(--rsp-riepilogo-cols, 5), 78px);
+    gap: 0;
+    border-bottom: 1px solid #ccc;
+    font-size: 10px;
+    align-items: center;
+}
+
+.rsp-riepilogo-km {
+    font-size: 9px;
+    font-weight: 700;
+    color: #333;
+}
+
+.rsp-riepilogo-riga:not(.rsp-riepilogo-head) {
+    cursor: pointer;
+}
+
+.rsp-riepilogo-riga:not(.rsp-riepilogo-head):hover {
+    background: #e3f2fd;
+}
+
+.rsp-riepilogo-riga-attiva {
+    background: #fff59d !important;
+    outline: 2px solid #f9a825;
+}
+
+.rsp-riepilogo-riga:last-child { border-bottom: none; }
+
+.rsp-riepilogo-head {
+    font-weight: 800;
+    background: #f5f5f5;
+}
+
+.rsp-riepilogo-head-col {
+    cursor: pointer;
+}
+
+.rsp-riepilogo-head-col:hover {
+    background: #bbdefb;
+}
+
+.rsp-riepilogo-col-attiva {
+    background: #fff59d !important;
+    outline: 2px solid #f9a825;
+}
+
+.rsp-riepilogo-riga > span {
+    padding: 2px 4px;
+    border-right: 1px solid #ddd;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rsp-riepilogo-riga > span:first-child {
+    text-align: left;
+    font-weight: 700;
+}
+
+.rsp-riepilogo-riga > span:last-child { border-right: none; }
+
+/* —— Blocco operatore —— */
+.rsp-operatore-blocco {
+    margin: 6px 0 8px;
+    padding: 0 0 4px;
+    border-bottom: 2px solid #333;
+}
+
+.rsp-operatore-riga {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 0 2px;
+}
+
+.rsp-label {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 2px 6px;
+    font-weight: 700;
+    font-size: 10px;
+}
+
+.rsp-operatore-nome {
+    flex: 1;
+    background: #c8e6c9;
+    border: 1px solid #111;
+    padding: 3px 8px;
+    font-size: 13px;
+    font-weight: 800;
+    font-style: italic;
+    text-align: center;
+}
+
+.rsp-operatore-tot {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 2px 8px;
+    font-weight: 800;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.rsp-mese {
+    margin: 4px 0 2px;
+    background: #eceff1;
+    border: 1px solid #111;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 800;
+    text-align: center;
+}
+
+.rsp-table-head,
+.rsp-riga {
+    display: grid;
+    grid-template-columns: 72px 56px 1.3fr 0.9fr 0.9fr 48px;
+    gap: 1px;
+    margin-bottom: 1px;
+}
+
+.rsp-table-head { margin: 2px 0 1px; }
+
+.rsp-table-head span {
+    background: #fff;
+    border: 1px solid #111;
+    text-align: center;
+    font-weight: 800;
+    padding: 1px 2px;
+    font-size: 9px;
+}
+
+.rsp-gruppo { margin: 0 0 2px; }
+
+.rsp-gruppo-titolo {
+    display: inline-block;
+    background: #fff;
+    border: 1px solid #111;
+    font-weight: 800;
+    padding: 1px 8px;
+    margin: 2px 0 1px;
+    font-size: 10px;
+}
+
+.rsp-cell {
+    background: #fff;
+    border: 1px solid #bbb;
+    padding: 1px 3px;
+    text-align: center;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    word-break: break-word;
+    font-size: 10px;
+    line-height: 1.2;
+}
+
+.rsp-cell-left { justify-content: flex-start; text-align: left; }
+
+.rsp-subtotale {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin: 1px 0 3px;
+    font-weight: 700;
+    font-size: 10px;
+}
+
+.rsp-subtotale-nome {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 1px 6px;
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.rsp-box {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 1px 6px;
+    min-width: 28px;
+    text-align: center;
+    font-weight: 800;
+}
+
+.rsp-totali {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.rsp-totali-titolo {
+    background: #fff;
+    border: 1px solid #111;
+    padding: 3px 8px;
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 2px;
+    font-size: 12px;
+}
+
+.rsp-totale-riga {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 11px;
+}
+
+.rsp-totale-label { font-weight: 700; }
+
+.rsp-mese-totali {
+    margin: 1px 0 3px;
+    padding: 1px 6px;
+    background: #f0f0f0;
+    border: 1px solid #999;
+    font-weight: 700;
+    font-size: 10px;
+}
+
+/* —— STAMPA: gap minimi —— */
+@media print {
+    @page {
+        margin: 8mm 6mm;
+    }
+
+    html, body {
+        background: #fff !important;
+        font-size: 9px;
+        line-height: 1.1;
+        color: #000;
+    }
+
+    .no-print { display: none !important; }
+    .print-only { display: block !important; }
+
+    .rsp-page {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        background: #fff;
+    }
+
+    .rsp-print-header h1 {
+        font-size: 12px;
+        margin: 0 0 3px;
+    }
+
+    .rsp-riepilogo { margin: 0 0 4px; }
+    .rsp-riepilogo-titolo { padding: 2px 4px; font-size: 10px; }
+    .rsp-riepilogo-riga {
+        font-size: 8px;
+        grid-template-columns: 1.4fr repeat(var(--rsp-riepilogo-cols, 5), 70px);
+    }
+    .rsp-riepilogo-riga > span { padding: 1px 2px; }
+    .rsp-riepilogo-km { font-size: 7px; }
+
+    .rsp-operatore-blocco {
+        margin: 3px 0 4px;
+        padding: 0 0 2px;
+        border-bottom: 1.5px solid #000;
+        /* NON avoid: blocchi grandi sprecherebbero fogli */
+        page-break-inside: auto;
+        break-inside: auto;
+    }
+
+    .rsp-operatore-riga { margin: 0 0 1px; }
+    .rsp-operatore-nome {
+        font-size: 11px;
+        padding: 2px 6px;
+        background: #ddd !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+    .rsp-label { padding: 1px 4px; font-size: 8px; }
+    .rsp-operatore-tot { padding: 1px 5px; font-size: 9px; }
+
+    .rsp-mese {
+        margin: 2px 0 1px;
+        padding: 1px 5px;
+        font-size: 9px;
+        page-break-after: avoid;
+    }
+
+    .rsp-table-head,
+    .rsp-riga {
+        gap: 0;
+        margin-bottom: 0;
+        grid-template-columns: 62px 48px 1.3fr 0.85fr 0.85fr 40px;
+    }
+
+    .rsp-table-head span {
+        padding: 0 2px;
+        font-size: 8px;
+        border-color: #000;
+    }
+
+    .rsp-cell {
+        padding: 0 2px;
+        font-size: 8px;
+        border-color: #999;
+        line-height: 1.15;
+    }
+
+    .rsp-gruppo { margin: 0; }
+    .rsp-gruppo-titolo {
+        margin: 1px 0 0;
+        padding: 0 5px;
+        font-size: 8px;
+        page-break-after: avoid;
+    }
+
+    .rsp-subtotale {
+        margin: 0 0 1px;
+        gap: 3px;
+        font-size: 8px;
+    }
+    .rsp-subtotale-nome { padding: 0 4px; font-size: 8px; }
+    .rsp-box { padding: 0 4px; min-width: 22px; }
+
+    .rsp-mese-totali {
+        margin: 0 0 2px;
+        padding: 0 4px;
+        font-size: 8px;
+    }
+
+    .rsp-totali { margin-top: 4px; gap: 1px; page-break-inside: avoid; }
+    .rsp-totali-titolo { padding: 2px 6px; font-size: 10px; margin-bottom: 1px; }
+    .rsp-totale-riga { gap: 3px 6px; font-size: 9px; }
+}

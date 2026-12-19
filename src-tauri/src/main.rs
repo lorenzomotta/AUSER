@@ -10006,6 +10006,380 @@ async fn save_credentials(sharepoint_url: String, token: String) -> Result<(), S
     Ok(())
 }
 
+/// Verifica se il client SharePoint ha un token utilizzabile
+#[tauri::command]
+async fn is_sharepoint_authenticated() -> Result<bool, String> {
+    let guard = get_sharepoint_client().lock().await;
+    Ok(guard.as_ref().map(|c| c.is_authenticated()).unwrap_or(false))
+}
+
+/// Prova a ottenere un token SharePoint e verifica l'accesso reale al sito.
+/// Restituisce true solo se Graph riesce a leggere l'ID del sito (niente falsi "ok").
+#[tauri::command]
+async fn ensure_sharepoint_token() -> Result<bool, String> {
+    let _ = init_sharepoint_from_config().await;
+    let mut guard = get_sharepoint_client().lock().await;
+    let client = guard
+        .as_mut()
+        .ok_or_else(|| "Client SharePoint non inizializzato. Controlla config.json".to_string())?;
+
+    if client.is_authenticated() {
+        if let Err(e) = client.ensure_valid_token().await {
+            println!("Token SharePoint da rinnovare: {}", e);
+            client.clear_access_token();
+        } else if client.probe_site_access().await.is_ok() {
+            return Ok(true);
+        } else {
+            println!("⚠ Token presente ma senza accesso al sito — lo scarto");
+            client.clear_access_token();
+        }
+    }
+
+    match client.get_token_client_credentials().await {
+        Ok(()) => match client.probe_site_access().await {
+            Ok(()) => {
+                println!("✓ Token applicazione valido sul sito SharePoint");
+                Ok(true)
+            }
+            Err(e) => {
+                println!("⚠ Token applicazione ottenuto ma 401 sul sito: {}", e);
+                client.clear_access_token();
+                Ok(false)
+            }
+        },
+        Err(e) => {
+            println!("⚠ client_credentials non disponibile: {}", e);
+            Ok(false)
+        }
+    }
+}
+
+fn sp_fields_find_key(fields: &serde_json::Value, names: &[&str]) -> Option<String> {
+    let obj = fields.as_object()?;
+    for name in names {
+        if obj.contains_key(*name) {
+            return Some((*name).to_string());
+        }
+    }
+    // Match case-insensitive / senza underscore
+    let wanted: Vec<String> = names
+        .iter()
+        .map(|n| n.to_ascii_lowercase().replace('_', "").replace(' ', ""))
+        .collect();
+    for key in obj.keys() {
+        let norm = key.to_ascii_lowercase().replace('_', "").replace(' ', "");
+        if wanted.iter().any(|w| w == &norm) {
+            return Some(key.clone());
+        }
+    }
+    None
+}
+
+fn sp_field_as_string(fields: &serde_json::Value, names: &[&str]) -> String {
+    let Some(key) = sp_fields_find_key(fields, names) else {
+        return String::new();
+    };
+    for name in [key.as_str()] {
+        let Some(val) = fields.get(name) else {
+            continue;
+        };
+        if val.is_null() {
+            continue;
+        }
+        if let Some(s) = val.as_str() {
+            let t = s.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+            continue;
+        }
+        if let Some(n) = val.as_number() {
+            return n.to_string();
+        }
+        if let Some(b) = val.as_bool() {
+            return if b { "true".into() } else { "false".into() };
+        }
+        if let Some(obj) = val.as_object() {
+            for key in [
+                "LookupValue",
+                "DisplayName",
+                "Title",
+                "label",
+                "value",
+                "Email",
+            ] {
+                if let Some(s) = obj.get(key).and_then(|v| v.as_str()) {
+                    let t = s.trim();
+                    if !t.is_empty() {
+                        return t.to_string();
+                    }
+                }
+            }
+        }
+        if let Some(arr) = val.as_array() {
+            let joined: Vec<String> = arr
+                .iter()
+                .filter_map(|v| {
+                    if let Some(s) = v.as_str() {
+                        Some(s.trim().to_string())
+                    } else if let Some(obj) = v.as_object() {
+                        obj.get("LookupValue")
+                            .or_else(|| obj.get("DisplayName"))
+                            .and_then(|x| x.as_str())
+                            .map(|s| s.trim().to_string())
+                    } else {
+                        None
+                    }
+                })
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !joined.is_empty() {
+                return joined.join(", ");
+            }
+        }
+    }
+    String::new()
+}
+
+fn sp_parse_km_number(raw: &str) -> f64 {
+    let s = raw.trim();
+    if s.is_empty() {
+        return 0.0;
+    }
+    let normalized = if s.contains(',') && s.contains('.') {
+        s.replace('.', "").replace(',', ".")
+    } else {
+        s.replace(',', ".")
+    };
+    let cleaned: String = normalized
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+        .collect();
+    cleaned.parse::<f64>().unwrap_or(0.0)
+}
+
+fn map_sharepoint_servizio_raw(item: &serde_json::Value) -> Option<serde_json::Value> {
+    let fields = item.get("fields")?;
+
+    let id = sp_field_as_string(
+        fields,
+        &["IDSERVIZIO", "IdServizio", "idservizio", "Title", "ID"],
+    );
+    let mut data = sp_field_as_string(
+        fields,
+        &[
+            "DATA_PRELIEVO",
+            "Data_Prelievo",
+            "Prelievo_Data",
+            "DataPrelievo",
+            "Data",
+            "DATA",
+            "data",
+        ],
+    );
+    // Fallback: data creazione SharePoint (meglio di niente se manca DATA_PRELIEVO)
+    if data.is_empty() {
+        data = item
+            .get("createdDateTime")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+    }
+    let operatore = sp_field_as_string(
+        fields,
+        &["OPER", "Oper", "Operatore", "OPERATORE", "OperatoreLookup"],
+    );
+    let trasportato = sp_field_as_string(
+        fields,
+        &["TRASP", "Trasp", "Trasportato", "Nominativo", "NOMINATIVO"],
+    );
+    let comune_prelievo = sp_field_as_string(
+        fields,
+        &[
+            "PRELIEVO_COMUNE",
+            "Prelievo_Comune",
+            "COMUNE_PRELIEVO",
+            "ComunePrelievo",
+            "Partenza",
+            "PARTENZA",
+        ],
+    );
+    let comune_destinazione = sp_field_as_string(
+        fields,
+        &[
+            "DESTINAZIONE_COMUNE", // colonna reale vista nei log SharePoint
+            "COMUNE_DESTINAZIONE",
+            "Destinazione_Comune",
+            "ComuneDestinazione",
+            "Arrivo",
+            "ARRIVO",
+            "Destinazione",
+        ],
+    );
+    let richiedente = sp_field_as_string(
+        fields,
+        &["RICHIEDENTE", "Richiedente", "TipoRichiedente", "TIPORICHIEDENTE"],
+    );
+    let stato = sp_field_as_string(
+        fields,
+        &[
+            "STATOSERVIZIO",
+            "StatoServizio",
+            "STATO_SERVIZIO",
+            "Stato",
+            "STATO",
+        ],
+    );
+
+    let km_diretto = sp_field_as_string(
+        fields,
+        &["KM", "Km", "KmAr", "KM_AR", "CHIUSURA_KM", "KmPercorsi"],
+    );
+    let km_uscita = sp_field_as_string(
+        fields,
+        &["KM_USCITA", "Km_uscita", "Km_Uscita", "Km_Partenza", "KM_PARTENZA"],
+    );
+    let km_rientro = sp_field_as_string(
+        fields,
+        &["KM_RIENTRO", "Km_rientro", "Km_Rientro", "Km_Arrivo", "KM_ARRIVO"],
+    );
+
+    let mut km_val = sp_parse_km_number(&km_diretto);
+    if km_val <= 0.0 {
+        let u = sp_parse_km_number(&km_uscita);
+        let r = sp_parse_km_number(&km_rientro);
+        if r > u && u >= 0.0 {
+            km_val = r - u;
+        }
+    }
+    let km = if km_val == 0.0 && km_diretto.is_empty() {
+        String::new()
+    } else if km_val.fract() == 0.0 {
+        format!("{}", km_val as i64)
+    } else {
+        format!("{:.1}", km_val).replace('.', ",")
+    };
+
+    Some(serde_json::json!({
+        "id": id,
+        "data_prelievo": data,
+        "operatore": operatore,
+        "socio_trasportato": trasportato,
+        "comune_prelievo": comune_prelievo,
+        "comune_destinazione": comune_destinazione,
+        "richiedente": richiedente,
+        "stato_servizio": stato,
+        "km": km,
+        "km_numero": km_val
+    }))
+}
+
+/// Solo lettura: elenco servizi da SharePoint (LOREAPP_SERVIZI) per report temporaneo
+#[tauri::command]
+async fn get_servizi_sharepoint_report(
+    anno: Option<i32>,
+) -> Result<Vec<serde_json::Value>, String> {
+    println!(
+        "=== get_servizi_sharepoint_report (sola lettura) anno={:?} ===",
+        anno
+    );
+
+    let ready = ensure_sharepoint_token().await?;
+    if !ready {
+        let guard = get_sharepoint_client().lock().await;
+        let ok = guard.as_ref().map(|c| c.is_authenticated()).unwrap_or(false);
+        if !ok {
+            return Err(
+                "SharePoint non autenticato. Apri «Collega SharePoint» (OAuth) oppure verifica tenant/client/secret in config.json."
+                    .to_string(),
+            );
+        }
+    }
+
+    // get_list_items_raw sceglie la lista *SERVIZI* con più elementi
+    // (es. SERVIZI ~3560 invece di LOREAPP_SERVIZI ~283).
+    let mut guard = get_sharepoint_client().lock().await;
+    let client = guard
+        .as_mut()
+        .ok_or_else(|| "Client SharePoint non disponibile".to_string())?;
+
+    let raw = client.get_list_items_raw("SERVIZI", None).await?;
+
+    if let Some(first) = raw.first() {
+        if let Some(fields) = first.get("fields").and_then(|f| f.as_object()) {
+            let mut keys: Vec<&String> = fields.keys().collect();
+            keys.sort();
+            println!(
+                "📋 Campi SharePoint (prima riga, {}): {:?}",
+                keys.len(),
+                keys
+            );
+        } else {
+            println!("⚠ Prima riga senza 'fields': {}", first);
+        }
+    }
+
+    let mut out: Vec<serde_json::Value> = raw
+        .iter()
+        .filter_map(map_sharepoint_servizio_raw)
+        .collect();
+
+    let con_data = out
+        .iter()
+        .filter(|r| {
+            r.get("data_prelievo")
+                .and_then(|v| v.as_str())
+                .map(|s| !s.is_empty())
+                .unwrap_or(false)
+        })
+        .count();
+    println!(
+        "✓ Mappati {} servizi (con data: {}) su {} raw",
+        out.len(),
+        con_data,
+        raw.len()
+    );
+
+    // Filtro anno opzionale (il frontend di solito carica tutto e filtra lì)
+    if let Some(year) = anno {
+        out.retain(|row| {
+            let d = row
+                .get("data_prelievo")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            anno_da_data_testo(d) == Some(year)
+        });
+        println!("✓ Dopo filtro anno {}: {}", year, out.len());
+    }
+
+    Ok(out)
+}
+
+fn anno_da_data_testo(d: &str) -> Option<i32> {
+    let d = d.trim();
+    if d.is_empty() {
+        return None;
+    }
+    if d.contains('-') {
+        if let Some(y) = d.get(0..4).and_then(|s| s.parse::<i32>().ok()) {
+            if (2000..=2100).contains(&y) {
+                return Some(y);
+            }
+        }
+    }
+    if let Some(y) = d
+        .split('/')
+        .nth(2)
+        .and_then(|s| s.get(0..4))
+        .and_then(|s| s.parse::<i32>().ok())
+    {
+        if (2000..=2100).contains(&y) {
+            return Some(y);
+        }
+    }
+    None
+}
+
 // Comando per aggiornare un servizio (Supabase / Servizi_supa)
 #[tauri::command]
 async fn update_servizio_sharepoint(
@@ -12325,6 +12699,9 @@ fn main() {
             apri_tessera,
             authenticate_sharepoint,
             save_credentials,
+            is_sharepoint_authenticated,
+            ensure_sharepoint_token,
+            get_servizi_sharepoint_report,
             update_servizio_sharepoint,
             update_servizio_completo,
             aggiorna_incasso_serie_servizi,

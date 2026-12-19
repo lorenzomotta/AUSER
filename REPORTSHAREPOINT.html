@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Report SharePoint (temporaneo) - AUSER Asti</title>
+    <link rel="stylesheet" href="responsive-app.css">
+    <link rel="stylesheet" href="reportsharepoint.css">
+</head>
+<body>
+    <div class="rsp-toolbar no-print">
+        <button type="button" class="rsp-btn rsp-btn-chiudi" id="btn-chiudi">CHIUDI</button>
+        <div class="rsp-title-box">REPORT SHAREPOINT — TEMPORANEO (sola lettura)</div>
+        <div class="rsp-toolbar-destra">
+            <button type="button" class="rsp-btn rsp-btn-excel" id="btn-excel" title="Esporta in Excel tutta la tabella servizi">EXCEL</button>
+            <button type="button" class="rsp-btn rsp-btn-stampa" id="btn-stampa">STAMPA</button>
+        </div>
+    </div>
+
+    <div class="rsp-page" id="rsp-page">
+        <header class="rsp-print-header print-only">
+            <h1>REPORT OPERATORI — DATI SHAREPOINT</h1>
+        </header>
+
+        <p class="rsp-avviso no-print">
+            Strumento extra: legge l’elenco <strong>LOREAPP_SERVIZI</strong> su SharePoint (sola lettura).
+            Dopo <strong>CARICA REPORT</strong> usa le frecce anno ◂ ▸: i dati vecchi spesso non sono nel 2026.
+        </p>
+
+        <section class="rsp-controlli no-print">
+            <div class="rsp-periodo">
+                <button type="button" class="rsp-nav" id="btn-anno-prev" title="Anno precedente">&lsaquo;</button>
+                <div class="rsp-periodo-box" id="rsp-anno">—</div>
+                <button type="button" class="rsp-nav" id="btn-anno-next" title="Anno successivo">&rsaquo;</button>
+                <label class="rsp-periodo-label" for="rsp-mese-da">Da</label>
+                <select class="rsp-periodo-select" id="rsp-mese-da" title="Mese di inizio"></select>
+                <label class="rsp-periodo-label" for="rsp-mese-a">A</label>
+                <select class="rsp-periodo-select" id="rsp-mese-a" title="Mese di fine"></select>
+            </div>
+            <div class="rsp-azioni">
+                <button type="button" class="rsp-btn rsp-btn-azione" id="btn-collega">COLLEGA SHAREPOINT</button>
+                <button type="button" class="rsp-btn rsp-btn-azione" id="btn-carica">CARICA REPORT</button>
+            </div>
+        </section>
+
+        <div class="rsp-stato no-print" id="rsp-stato" hidden></div>
+        <div class="rsp-loading" id="rsp-loading" hidden>Caricamento servizi da SharePoint…</div>
+        <div class="rsp-errore" id="rsp-errore" hidden></div>
+
+        <div class="rsp-contenuto" id="rsp-contenuto" hidden>
+            <div id="rsp-blocchi"></div>
+            <section class="rsp-totali" id="rsp-totali-generali"></section>
+        </div>
+    </div>
+
+    <script type="module" src="reportsharepoint.js"></script>
+</body>
+</html>
